@@ -114,7 +114,7 @@ export function download(blob, name) {
 }
 
 /** The launch post on X (its link): a post from the story's last slide quotes it. Empty: the site's link instead. */
-export const QUOTE_POST = '';
+export const QUOTE_POST = 'https://x.com/powerhouseyy/status/2132467058042425578';
 
 /** X with a post already written: the link at its end, a post's link, makes it a quote. */
 export const xPost = (text, url) => `https://x.com/intent/post?text=${encodeURIComponent(text)}${url ? `&url=${encodeURIComponent(url)}` : ''}`;

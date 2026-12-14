@@ -222,12 +222,13 @@
 .year-chip.active { color: var(--on-accent); border-color: transparent; }
 .year-chip .chip-pill { position: absolute; inset: -1px; border-radius: inherit; background: linear-gradient(135deg, var(--accent), var(--accent2)); z-index: 0; }
 .year-chip span { position: relative; z-index: 1; }
-.play-btn { position: relative; margin-top: 1.1rem; padding: 1rem 1.9rem; font-size: 1.06rem; box-shadow: 0 12px 40px rgba(var(--accent-rgb), 0.5); }
-/* A light that crosses the story's buttons now and then. */
+.play-btn { position: relative; margin-top: 1rem; padding: 0.9rem 1.6rem; font-size: 1rem; }
+/* Till the story's been played once: bigger, brighter, and a light that crosses it now and then. */
+.play-btn.first { margin-top: 1.1rem; padding: 1rem 1.9rem; font-size: 1.06rem; box-shadow: 0 12px 40px rgba(var(--accent-rgb), 0.5); }
 .play-shine { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; pointer-events: none; }
 .play-shine::before { content: ''; position: absolute; top: 0; bottom: 0; left: -60%; width: 40%; background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.5), transparent); transform: skewX(-20deg); animation: shine 3.4s ease-in-out 1.2s infinite; }
 @keyframes shine { 0% { left: -60%; } 40%, 100% { left: 130%; } }
-/* Till the story's been played once: what the button's for, bobbing under it. */
+/* What the button's for, bobbing under it. */
 .play-hint { position: relative; display: block; margin: 0.95rem auto 0; padding: 0.45rem 0.95rem; border-radius: 999px; background: rgba(var(--accent-rgb), 0.12); border: 1px solid rgba(var(--accent-rgb), 0.35); color: var(--text); font-size: 0.85rem; font-weight: 600; }
 .play-hint span { display: block; animation: bob 1.8s ease-in-out infinite; }
 .play-hint::before { content: ''; position: absolute; top: -6px; left: 50%; width: 10px; height: 10px; margin-left: -5px; background: inherit; border: inherit; border-right: 0; border-bottom: 0; transform: rotate(45deg); }
@@ -850,8 +851,17 @@ body.intro-cover .topbar, body.intro-cover .page, body.intro-cover .footer, body
 .sc-tabs button { padding: 0.4rem 1rem; border-radius: 999px; color: rgba(255, 255, 255, 0.8); font-size: 0.85rem; font-weight: 700; }
 .sc-tabs button[aria-pressed="true"] { background: #fff; color: #111; }
 .sc-box { position: relative; flex: 1; min-height: 0; }
-.sc-frame { position: absolute; top: 0; left: 0; overflow: hidden; border-radius: 30px; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.14), 0 40px 90px rgba(0, 0, 0, 0.55); transform-origin: 0 0; transition: opacity 0.25s; }
+.sc-frame { position: absolute; top: 0; left: 0; overflow: hidden; border-radius: 30px; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.14), 0 40px 90px rgba(0, 0, 0, 0.55); transform-origin: 0 0; transition: opacity 0.25s, filter 0.3s; }
 .sc-frame.away { opacity: 0; pointer-events: none; }
+.sc-frame.blurred { filter: blur(10px) brightness(0.5); pointer-events: none; }
+/* Over the blurred picture: it's copied, and X only wants a paste. */
+.sc-paste { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.6rem; padding: 1.5rem; text-align: center; color: #fff; }
+.sc-paste-tick { display: grid; place-items: center; width: 56px; height: 56px; margin-bottom: 0.3rem; border-radius: 50%; background: #00e054; color: #0b1a10; box-shadow: 0 10px 30px rgba(0, 224, 84, 0.4); }
+.sc-paste b { font-size: 1.35rem; font-weight: 800; }
+.sc-paste p { max-width: 17rem; margin: 0 0 0.5rem; font-size: 0.95rem !important; line-height: 1.45; opacity: 0.9; }
+.sc-paste kbd { display: inline-block; margin-left: 0.15rem; padding: 0.1rem 0.45rem; border-radius: 6px; border: 1px solid rgba(255, 255, 255, 0.35); border-bottom-width: 2px; background: rgba(255, 255, 255, 0.12); font-family: inherit; font-size: 0.85em; font-weight: 700; }
+.sc-paste .btn { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.75rem 1.5rem; background: #fff; color: #111; box-shadow: none; font-weight: 700; }
+.sc-paste-back { margin-top: 0.2rem; color: rgba(255, 255, 255, 0.75); font-size: 0.85rem; text-decoration: underline; text-underline-offset: 3px; }
 .sc-note { min-height: 1.3em; margin: -0.3rem 0; font-size: 0.85rem !important; text-align: center; }
 .story-actions .btn.icon { padding: 0.75rem; }
 /* A slide as a story picture: drawn off the screen at the story's size, 2.4 times over (1080 × 1920). */

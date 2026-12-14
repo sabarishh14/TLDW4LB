@@ -84,12 +84,8 @@ export default function App() {
     seenFresh();
     if (list.length) setAsking({ list });
   }, [fresh, intro, asking, listing, openFilm, settingsOpen, playing, unknown, seenFresh]);
-  // The story's button says what it's for each visit, till it's been played.
-  const [played, setPlayed] = useState(() => { try { return !!sessionStorage.getItem('tldw-played'); } catch { return false; } });
-  const playStory = () => {
-    setPlaying(true); setPlayed(true);
-    try { sessionStorage.setItem('tldw-played', '1'); } catch { /* private mode: the hint's back next time, that's all */ }
-  };
+  // The story's button stands out till the story's been played once.
+  const playStory = () => { setPlaying(true); if (!settings.storyPlayed) updateSettings({ storyPlayed: true }); };
   const inYear = (e) => shownYear === 'all' || e.date.startsWith(shownYear);
   const markVisits = () => setAsking(shownYear === 'all' ? { list: entries.slice(-60), mark: 'Your latest watches' }
     : { list: entries.filter(inYear), mark: `Your ${shownYear} watches` });
@@ -123,7 +119,7 @@ export default function App() {
             </motion.div>
           ) : (
             <motion.div key="stats" {...pageMotion}>
-              <StatsPage stats={stats} year={shownYear} country={COUNTRY} years={years} setYear={setYear} onPlay={playStory} firstStory={!played} calm={intro || listing || !!asking || !!openFilm || settingsOpen || playing}
+              <StatsPage stats={stats} year={shownYear} country={COUNTRY} years={years} setYear={setYear} onPlay={playStory} firstStory={!settings.storyPlayed} calm={intro || listing || !!asking || !!openFilm || settingsOpen || playing}
                 onOpen={setOpenFilm} onFilter={showFilms} unmatched={busy ? [] : unmatched} onRetry={retryUnmatched} hasFeedOnly={hasFeedOnly} noUsername={!settings.username}
                 syncing={busy?.quiet ? busy : null} toMark={unknown.filter(inYear).length} onMark={markVisits} />
             </motion.div>

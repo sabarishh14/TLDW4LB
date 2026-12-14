@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Copy, Download, Flame, Heart, Pause, Play, Repeat2, RotateCcw, Share2, X } from 'lucide-react';
+import { Check, Copy, Download, Flame, Heart, Pause, Play, Repeat2, RotateCcw, Share2, X } from 'lucide-react';
 import { MiniWorld, loadWorld } from './CountryMap.jsx';
 import FaceOff from './FaceOff.jsx';
 import { PostCard, SIZES, StoryCard, factsOf, withPicks } from './ShareCards.jsx';
@@ -13,8 +13,7 @@ import popcorn from '../assets/popcorn.png';
 import { MONTHS_LONG, MONTHS_SHORT, WEEKDAYS_LONG, dayLabel, languageLabel, peakIndex, plural, poster, releaseLabel } from '../lib/format.js';
 import { countryLabel } from '../lib/region.js';
 import { lockScroll } from '../lib/scrollLock.js';
-import { canCopy, copy, download, drawn, share, xPost } from '../lib/share.js';
-import { shareCode } from '../lib/shareLink.js';
+import { QUOTE_POST, canCopy, copy, download, drawn, share, xPost } from '../lib/share.js';
 
 // The story: the year's stats as full-screen slides (the app was Letterboxd Wrapped once). Each slide is
 // shown only when there's something to say; the last is the year on one picture to share. Most slides can
@@ -452,41 +451,55 @@ function Summary({ d, year, username, favourites: chosen, onReplay }) {
     + `${one ? ` ${facts.all ? 'Favourite' : 'Film of the year'}: ${one.name}.` : ''}`;
   const site = location.origin;
 
-  // X can't be handed a picture: the post's link carries the year instead, and X shows the picture the
-  // server draws from it (api/og.js). In the theme's colours, as the picture here is.
-  const postOnX = () => {
-    const look = getComputedStyle(cards.post.current);
-    const colors = ['--accent', '--accent2', '--accent3', '--logo-mix'].map(v => look.getPropertyValue(v).trim().toLowerCase());
-    const tab = window.open(xPost(text, `${site}/s/${shareCode(facts, colors)}`), '_blank');
+  // X can't be handed a picture: it's copied (or saved), and says so over the picture before X opens,
+  // so the paste isn't missed. The post quotes the launch post, if there is one.
+  const [paste, setPaste] = useState(null);          // 'copied' | 'saved'
+  const openX = () => {
+    const tab = window.open(xPost(text, QUOTE_POST || site), '_blank');
     if (tab) tab.opener = null;
-    setNote('Your picture shows under the post on X.');
   };
 
   const act = (how) => async () => {
     setNote('');
-    if (how === 'x') return postOnX();
     try {
       const picture = await pictureOf(format);
       if (how === 'share') await share(picture, name(format), format === 'post' ? `${text} ${site}` : undefined);
       else if (how === 'save') download(picture, name(format));
       else if (how === 'copy') setNote(await copy(picture) ? `Copied. Paste it with ${PASTE}.` : SORRY);
+      else if (how === 'x') {
+        const copied = await copy(picture);
+        if (!copied) download(picture, name(format));
+        setPaste(copied ? 'copied' : 'saved');
+      }
     } catch {
       setNote(SORRY);
     }
   };
+  const pick = (f) => { setFormat(f); setNote(''); setPaste(null); };
 
   return (
     <>
       <motion.div className="sc-tabs" role="group" aria-label="Picture" {...rise(0.1)}>
-        <button aria-pressed={format === 'post'} onClick={() => { setFormat('post'); setNote(''); }}>Post</button>
-        <button aria-pressed={format === 'story'} onClick={() => { setFormat('story'); setNote(''); }}>Story</button>
+        <button aria-pressed={format === 'post'} onClick={() => pick('post')}>Post</button>
+        <button aria-pressed={format === 'story'} onClick={() => pick('story')}>Story</button>
       </motion.div>
       <motion.div ref={box} className="sc-box" {...pop(0.15)}>
         {Object.keys(SIZES).map(f => (
-          <div key={f} className={`sc-frame${f === format ? '' : ' away'}`} style={place(f)} aria-hidden={f !== format}>
+          <div key={f} className={`sc-frame${f === format ? '' : ' away'}${paste ? ' blurred' : ''}`} style={place(f)} aria-hidden={f !== format || Boolean(paste)}>
             {f === 'post' ? <PostCard ref={cards.post} f={facts} /> : <StoryCard ref={cards.story} f={facts} byMonth={d.by_month} />}
           </div>
         ))}
+        <AnimatePresence>
+          {paste && (
+            <motion.div className="sc-paste" role="status" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.96 }}>
+              <span className="sc-paste-tick"><Check size={26} strokeWidth={3} /></span>
+              <b>{paste === 'copied' ? 'Picture copied' : 'Picture saved'}</b>
+              <p>{paste === 'copied' ? <>Open X and just paste it into your post: <kbd>{PASTE}</kbd></> : 'Open X and add it to your post from your downloads.'}</p>
+              <button className="btn" onClick={openX}><XLogo /> Open X</button>
+              <button className="sc-paste-back" onClick={() => setPaste(null)}>Back to the picture</button>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </motion.div>
       <p className="sc-note" aria-live="polite">{note}</p>
       <motion.div className="story-actions" {...rise(0.5)}>
@@ -680,8 +693,10 @@ export default function Wrapped({ stats, year, theme, username, favourites, onPi
         </div>
         <button className="story-tap left" aria-label="Back" onClick={tap(-1)} {...hold} />
         {!slide.last && <button className="story-tap right" aria-label="Next" onClick={tap(1)} {...hold} />}
-        <AnimatePresence mode="wait">
-          <motion.div key={key} className="slide" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, scale: 0.97 }} transition={{ duration: 0.3 }}>
+        {/* The next slide comes in at once, over the last one on its way out: waiting for it to go
+            could leave the old one showing on the new colour when taps came quickly. */}
+        <AnimatePresence initial={false}>
+          <motion.div key={key} className="slide" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, scale: 0.97, transition: { duration: 0.2 } }} transition={{ duration: 0.3 }}>
             {slide.render({ onMore: setMore, onReplay: replay, background, theme, username, favourites, onPick,
               ...(slide.manual && { takeTap, stopped, progress, run, play: () => setPaused(false), onNext: () => go(1) }) })}
           </motion.div>

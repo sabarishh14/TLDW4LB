@@ -149,8 +149,8 @@ function Unmatched({ list, onRetry, onOpen }) {
 const KINDS = [['new', 'New', 'Films that came out that year, in theatres or online'], ['old', 'Old is gold', 'Older films you saw for the first time'], ['again', 'Rewatched', 'Films you had already seen before that year']];
 
 export default function StatsPage({ stats: d, year, country, years, setYear, onPlay, firstStory, calm, onOpen, onFilter, unmatched, onRetry, hasFeedOnly, noUsername, syncing, toMark, onMark }) {
-  // The story is the thing to see: its button pops as you land, says what it's for till it's played,
-  // and once it's scrolled away a smaller one waits at the foot of the screen.
+  // The story is the thing to see. Till it's been played once, its button pops as you land and says
+  // what it's for, and once it's scrolled away a smaller one waits at the foot of the screen.
   const { notice } = useStore();
   const canPlay = d.films_logged > 0;
   const playBtn = useRef(null);
@@ -192,9 +192,9 @@ export default function StatsPage({ stats: d, year, country, years, setYear, onP
         </div>
         <div className="stats-subtitle">{year === 'all' ? 'Your all-time journey in film' : `Your ${year} year in film`}</div>
         {canPlay && (
-          <motion.button ref={playBtn} className="btn btn-primary play-btn" onClick={onPlay} whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.97 }}
-            animate={calm ? { scale: 1 } : { scale: [1, 1.12, 0.97, 1] }} transition={{ duration: 0.75, delay: 0.25, ease: 'easeOut' }}>
-            <span className="play-shine" aria-hidden="true" />
+          <motion.button ref={playBtn} className={`btn btn-primary play-btn${firstStory ? ' first' : ''}`} onClick={onPlay} whileHover={{ scale: 1.04 }} whileTap={{ scale: 0.97 }}
+            animate={firstStory && !calm ? { scale: [1, 1.12, 0.97, 1] } : { scale: 1 }} transition={{ duration: 0.75, delay: 0.25, ease: 'easeOut' }}>
+            {firstStory && <span className="play-shine" aria-hidden="true" />}
             <Play size={19} fill="currentColor" /> Play your {story} TLDW
           </motion.button>
         )}
@@ -206,7 +206,7 @@ export default function StatsPage({ stats: d, year, country, years, setYear, onP
         )}
         {canPlay && createPortal(
           <AnimatePresence>
-            {away && !calm && (
+            {away && !calm && firstStory && (
               <div className={`play-float ${notice ? 'raised' : ''}`}>
                 <motion.button className="btn btn-primary" onClick={onPlay} initial={{ y: 90, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 90, opacity: 0 }}
                   transition={{ type: 'spring', stiffness: 320, damping: 28 }} whileTap={{ scale: 0.96 }}>

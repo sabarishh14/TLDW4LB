@@ -1,6 +1,3 @@
 {
-  "rewrites": [
-    { "source": "/s/:code", "destination": "/api/s?d=:code" },
-    { "source": "/((?!assets/|api/|fonts/).*)", "destination": "/index.html" }
-  ]
+  "rewrites": [{ "source": "/((?!assets/).*)", "destination": "/index.html" }]
 }

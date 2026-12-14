@@ -3,12 +3,13 @@
  * browser: the ZIP, or its diary.csv on its own. Its diary is every logged
  * watch; reviews.csv adds the review written for a watch, likes/films.csv the
  * ♥, and watched.csv the films marked watched without a diary entry. From
- * profile.csv, the username and the four favourite films.
+ * profile.csv, the username and the four favourite films; from lists/, the
+ * member's lists (one might be the films they saw in theatres).
  *
  * The export also has deleted/ and orphaned/ copies of the diary and reviews:
  * those are gone from the account and are left out. Nothing leaves the browser.
  */
-import { parseCsv } from './csv.js';
+import { csvRows, parseCsv } from './csv.js';
 
 export const MAX_BYTES = 40 * 1024 * 1024;
 const WANTED = ['diary.csv', 'reviews.csv', 'likes/films.csv', 'watched.csv', 'profile.csv'];
@@ -81,15 +82,35 @@ async function zipFiles(data) {
   const files = {};
   for (const name of names) {
     const path = (strip ? name.split('/').slice(1).join('/') : name).toLowerCase();
-    if (WANTED.includes(path)) files[path] = await zip.files[name].async('string');
+    if (WANTED.includes(path) || /^lists\/[^/]+\.csv$/.test(path)) files[path] = await zip.files[name].async('string');
   }
   return files;
+}
+
+/**
+ * A list's export: a line saying what it is, a table of the list itself (Date, Name, Tags, URL,
+ * Description), then a table of its films (Position, Name, Year, URL, …). {name, films: [{title,
+ * year}]}, named from its file when the table doesn't say.
+ */
+export function readList(text, path = '') {
+  const rows = csvRows(text).map(r => r.map(c => c.trim()));
+  const at = (cells) => rows.findIndex(r => cells.every(c => r.includes(c)));
+  const about = at(['Date', 'Name', 'URL']), table = at(['Name', 'Year']);
+  const own = about >= 0 && about !== table ? rows[about + 1]?.[rows[about].indexOf('Name')] : '';
+  const slug = path.replace(/^.*\//, '').replace(/\.csv$/i, '').replace(/-/g, ' ');
+  const films = [];
+  if (table >= 0) {
+    const [name, year] = [rows[table].indexOf('Name'), rows[table].indexOf('Year')];
+    for (const r of rows.slice(table + 1)) if (r[name]) films.push({ title: r[name], year: r[year] || '' });
+  }
+  return { name: own || slug, films };
 }
 
 /**
  * {watches: [{title, year, date, rating, rewatch, liked, review, tags, link}] oldest first,
  *  watched: [{title, year}] marked watched with no diary entry,
  *  favourites: [{title, year}] the four on the profile,
+ *  lists: [{name, films: [{title, year}]}] the member's lists, with films,
  *  username: whose it is, or null when it doesn't say}.
  * `data` is an ArrayBuffer or Uint8Array; `name` the file's name.
  */
@@ -152,5 +173,7 @@ export async function readExport(data, name = '') {
     if (title && !seen.has(id)) { seen.add(id); watched.push({ title, year }); }
   }
   if (!watches.length && !watched.length) throw new ExportError('No films in that export');
-  return { watches, watched, favourites: favouritesOf(files), username: exportUsername(files['profile.csv'], name) };
+  const lists = Object.keys(files).filter(p => p.startsWith('lists/')).sort()
+    .map(p => readList(files[p], p)).filter(l => l.films.length);
+  return { watches, watched, favourites: favouritesOf(files), lists, username: exportUsername(files['profile.csv'], name) };
 }

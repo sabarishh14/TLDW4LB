@@ -4,8 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import JSZip from 'jszip';
 import { parseCsv } from './csv.js';
-import { readExport, isTheatreTag, usernameOf, ExportError } from './letterboxdExport.js';
-import { byTitle, dropGone, filmKeyOf, isFirstDay, isNewIn, isSeries, isTheatre, mergeWatches, oneFilmEach, outdatedFilms, theatreUnknown, titleMatched, unmatchedFilms, wasShowing } from './diary.js';
+import { readExport, readList, isTheatreTag, usernameOf, ExportError } from './letterboxdExport.js';
+import { byTitle, dropGone, filmKeyOf, listYear, listsToAsk, looksTheatre, theatreFromLists, isFirstDay, isNewIn, isSeries, isTheatre, mergeWatches, oneFilmEach, outdatedFilms, theatreUnknown, titleMatched, unmatchedFilms, wasShowing } from './diary.js';
 import { flipPlan } from './flipbook.js';
 import { drawOf, pairIn, placesOf } from './knockout.js';
 import { computeStats } from './stats.js';
@@ -550,4 +550,97 @@ test('feed: a log changed on Letterboxd moves here, one deleted there goes', () 
   // A feed that doesn't say when its logs were made (an older server), or an empty one, removes nothing.
   assert.equal(dropGone(m.entries, feed2.map(({ logged: _, ...w }) => w)).removed.length, 0);
   assert.equal(dropGone(m.entries, []).removed.length, 0);
+});
+
+const THEATRE_LIST = `Letterboxd list export v7
+Date,Name,Tags,URL,Description
+2025-01-05,Theatre Watches 2024,,https://letterboxd.com/someone/list/theatre-watches-2024/,"In a cinema, all of them"
+
+Position,Name,Year,URL,Description
+1,Heat,1995,https://boxd.it/x,
+2,"Crouching Tiger, Hidden Dragon",2000,https://boxd.it/b,"Saw it twice,
+the second time with friends"
+3,Not In The Diary,2001,https://boxd.it/z,
+`;
+
+test('lists: read from the export, its name from inside, films with a year', async () => {
+  const list = readList(THEATRE_LIST, 'lists/theatre-watches-2024.csv');
+  assert.equal(list.name, 'Theatre Watches 2024');
+  assert.deepEqual(list.films.map(f => `${f.title} (${f.year})`), ['Heat (1995)', 'Crouching Tiger, Hidden Dragon (2000)', 'Not In The Diary (2001)']);
+  // No line naming it: the file's name does.
+  assert.equal(readList('Position,Name,Year,URL\n1,Heat,1995,x\n', 'lists/big-screen.csv').name, 'big screen');
+  const { lists } = await readExport(await exportZip({ extra: { 'lists/theatre-watches-2024.csv': THEATRE_LIST, 'lists/empty.csv': 'Position,Name,Year,URL\n' } }));
+  assert.deepEqual(lists.map(l => [l.name, l.films.length]), [['Theatre Watches 2024', 3]]);
+  assert.deepEqual((await readExport(await exportZip())).lists, []);
+});
+
+test('lists: which to ask about, and the watches a theatre list points to', () => {
+  assert.ok(looksTheatre('Seen in Cinemas') && looksTheatre('IMAX 2025') && looksTheatre('FDFS') && !looksTheatre('Best of 2025'));
+  assert.equal(listYear('Theatre 2025'), '2025');
+  assert.equal(listYear('2024 & 2025 in theatres'), null);
+  assert.equal(listYear('Top 100'), null);
+  const watch = (title, year, date) => ({ id: `${filmKeyOf(title, year)}@${date}`, filmKey: filmKeyOf(title, year), title, year, date, tags: [], theatre: null });
+  const entries = [watch('Heat', '1995', '2024-01-01'), watch('Heat', '1995', '2024-03-09'), watch('Heat', '1995', '2025-05-01'),
+    watch('Sinners', '2025', '2025-06-01'), watch('Sinners', '2025', '2025-04-20'), watch('Paterson', '2016', '2023-12-31')];
+  const lists = [
+    { name: 'Favourites', films: [{ title: 'Paterson', year: '2016' }, { title: 'Alien', year: '1979' }] },
+    { name: 'Nothing here', films: [{ title: 'Alien', year: '1979' }] },
+    { name: 'Big screen', films: [{ title: 'Heat', year: '1995' }, { title: 'Sinners', year: '2025' }] },
+  ];
+  // Only lists with films from the diary; the theatre-sounding first.
+  assert.deepEqual(listsToAsk(lists, entries).map(l => [l.name, l.inDiary]), [['Big screen', 2], ['Favourites', 1]]);
+  // Said none of them: not asked again, till a new list turns up.
+  assert.equal(listsToAsk(lists, entries, { listsSeen: ['Favourites', 'Big screen', 'Nothing here'] }), null);
+  assert.deepEqual(listsToAsk([...lists, { name: 'Theatre 2025', films: [{ title: 'Sinners', year: '2025' }] }], entries, { listsSeen: ['Favourites', 'Big screen'] }).map(l => l.name),
+    ['Big screen', 'Theatre 2025', 'Favourites']);
+  // Picked one: asked each import (new films in it), the picked one first.
+  assert.equal(listsToAsk(lists, entries, { listsSeen: ['Favourites', 'Big screen'], theatreLists: ['Favourites'] })[0].name, 'Favourites');
+  assert.equal(listsToAsk([], entries), null);
+
+  // Sinners was in theatres on 20 April, not on 1 June (out on 18 April, online by 1 June): that one's
+  // picked. Heat never was, in the diary's time: its first watch is.
+  const films = { [filmKeyOf('Sinners', '2025')]: { releases: { IN: '2025-04-18' }, online: { IN: '2025-05-30' } }, [filmKeyOf('Heat', '1995')]: { releases: { IN: '1995-12-15' } } };
+  const all = theatreFromLists([lists[2]], entries, films, 'IN');
+  assert.deepEqual(all.list.map(e => e.date), ['2024-01-01', '2024-03-09', '2025-04-20', '2025-05-01', '2025-06-01']);
+  assert.deepEqual(all.suggest.sort(), ['heat|1995@2024-01-01', 'sinners|2025@2025-04-20']);
+  // A year in its name: that year's watches only.
+  const y = theatreFromLists([{ name: 'Theatre 2025', films: lists[2].films }], entries, films, 'IN');
+  assert.deepEqual(y.list.map(e => e.date), ['2025-04-20', '2025-05-01', '2025-06-01']);
+  assert.deepEqual(y.suggest.sort(), ['heat|1995@2025-05-01', 'sinners|2025@2025-04-20']);
+});
+
+test('share link: the year in the link, read back checked', async () => {
+  const { shareCode, readShare, shareWords } = await import('./shareLink.js');
+  const { page } = await import('../../api/s.js');
+  const f = { all: false, year: 2026, user: 'some_one', topTitle: 'My top 3 of 2026', picked: true, reel: [],
+    top: [{ name: 'Vikram', poster_path: '/774UV1aCURb4s4JfEFg3IEMu5Zj.jpg', rating: 5 }, { name: '"Quotes" & <tags>', poster_path: null, rating: 3.5 }, { name: 'Leo', poster_path: '/gSOVog7ydsaF1YpgAqBqnKYFGY.jpg', rating: 4 }],
+    numbers: [[1234, 'films'], [2310, 'hours'], [87, 'theatre trips'], ['3.9', 'avg rating']] };
+  const code = shareCode(f, ['#00e054', '#40bcf4', '#ff8000', '#cdf3df']);
+  assert.match(code, /^[A-Za-z0-9_-]+$/);
+  const s = readShare(code);
+  assert.equal(s.kicker, 'My top 3 of 2026');
+  assert.equal(s.badge, 'Film of 2026');
+  assert.deepEqual(s.films.map(m => [m.name, m.poster, m.rating]), [['Vikram', '/774UV1aCURb4s4JfEFg3IEMu5Zj.jpg', 5], ['"Quotes" & <tags>', '', 3.5], ['Leo', '/gSOVog7ydsaF1YpgAqBqnKYFGY.jpg', 4]]);
+  assert.deepEqual(s.numbers.map(n => n.value), ['1,234', '2,310', '87', '3.9']);
+  assert.equal(shareWords(s), '1,234 films, 2,310 hours, 87 theatre trips. Film of the year: Vikram.');
+  assert.equal(readShare(shareCode({ ...f, all: true, year: 'all', topTitle: 'My top 3', picked: false }, [])).badge, 'My favourite');
+  assert.equal(readShare(shareCode({ ...f, picked: false }, [])).badge, 'My #1 of 2026');
+  assert.equal(readShare(shareCode({ ...f, top: [], reel: f.top }, [])).kicker, 'What I watched');
+
+  // Anyone can write a link: what isn't one of these is left out.
+  const forge = (d) => Buffer.from(JSON.stringify({ v: 1, y: '2026', ...d })).toString('base64url');
+  const bad = readShare(forge({ u: '<script>', t: [['A', 'https://evil.example/x.jpg', 9], ['B', '/../../x.jpg', 4]], n: [['1e9', 'films'], ['5', 'kills'], ['12', 'films']], c: ['red', '#fff', '#000', '#111'] }));
+  assert.equal(bad.user, '');
+  assert.deepEqual(bad.films.map(m => [m.poster, m.rating]), [['', 0], ['', 4]]);
+  assert.deepEqual(bad.numbers, [{ value: '12', label: 'films' }]);
+  assert.deepEqual(bad.colors, ['#00e054', '#40bcf4', '#ff8000', '#e8f7ee']);
+  for (const junk of ['', 'not base64!', forge({ y: 'soon' }), forge({ v: 2 }), forge({}), 'x'.repeat(5000)]) assert.equal(readShare(junk), null);
+
+  // The page X reads: its tags, the words in them made safe.
+  const html = page(s, code, 'https://tldw4lb.vercel.app');
+  assert.ok(html.includes(`<meta name="twitter:image" content="https://tldw4lb.vercel.app/api/og?d=${code}" />`));
+  assert.ok(html.includes('<meta name="twitter:card" content="summary_large_image" />'));
+  assert.ok(html.includes('@some_one&#39;s 2026 in film'));
+  const odd = page(readShare(forge({ t: [['"><script>alert(1)</script>', '', 0]], r: 1, n: [['1', 'film']] })), 'x', 'https://a.b');
+  assert.ok(!odd.includes('<script>alert') && odd.includes('&quot;&gt;&lt;script&gt;'));
 });

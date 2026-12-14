@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Play, RefreshCw } from 'lucide-react';
 import { BarChart, DayChart, RatingChart, TheatreYears, WeekChart } from './Charts.jsx';
@@ -9,6 +10,7 @@ import { CountUp, Poster, Reveal, Stars } from './ui.jsx';
 import { ConnectForm, ExportLink, ImportButton } from './Start.jsx';
 import Dunesday from './Dunesday.jsx';
 import { pollOn } from '../lib/poll.js';
+import { useStore } from '../store.jsx';
 import { plural, poster, releaseLabel } from '../lib/format.js';
 import { countryLabel } from '../lib/region.js';
 
@@ -146,7 +148,21 @@ function Unmatched({ list, onRetry, onOpen }) {
 
 const KINDS = [['new', 'New', 'Films that came out that year, in theatres or online'], ['old', 'Old is gold', 'Older films you saw for the first time'], ['again', 'Rewatched', 'Films you had already seen before that year']];
 
-export default function StatsPage({ stats: d, year, country, years, setYear, onPlay, onOpen, onFilter, unmatched, onRetry, hasFeedOnly, noUsername, syncing, toMark, onMark }) {
+export default function StatsPage({ stats: d, year, country, years, setYear, onPlay, firstStory, calm, onOpen, onFilter, unmatched, onRetry, hasFeedOnly, noUsername, syncing, toMark, onMark }) {
+  // The story is the thing to see: its button pops as you land, says what it's for till it's played,
+  // and once it's scrolled away a smaller one waits at the foot of the screen.
+  const { notice } = useStore();
+  const canPlay = d.films_logged > 0;
+  const playBtn = useRef(null);
+  const [away, setAway] = useState(false);
+  useEffect(() => {
+    const el = playBtn.current;
+    if (!el) { setAway(false); return undefined; }
+    const watch = new IntersectionObserver(([e]) => setAway(!e.isIntersecting && e.boundingClientRect.top < 0));
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [canPlay]);
+  const story = year === 'all' ? 'all-time' : year;
   const [kind, setKind] = useState('new');
   useEffect(() => setKind('new'), [year]);
   const filterTo = (slice) => onFilter({ year, ...slice });
@@ -175,11 +191,31 @@ export default function StatsPage({ stats: d, year, country, years, setYear, onP
           ))}
         </div>
         <div className="stats-subtitle">{year === 'all' ? 'Your all-time journey in film' : `Your ${year} year in film`}</div>
-        {d.films_logged > 0 && (
-          <motion.button className="btn btn-primary play-btn" onClick={onPlay} whileHover={{ scale: 1.04 }} whileTap={{ scale: 0.97 }}>
-            <Play size={18} fill="currentColor" /> Play your {year === 'all' ? 'all-time' : year} TLDW
+        {canPlay && (
+          <motion.button ref={playBtn} className="btn btn-primary play-btn" onClick={onPlay} whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.97 }}
+            animate={calm ? { scale: 1 } : { scale: [1, 1.12, 0.97, 1] }} transition={{ duration: 0.75, delay: 0.25, ease: 'easeOut' }}>
+            <span className="play-shine" aria-hidden="true" />
+            <Play size={19} fill="currentColor" /> Play your {story} TLDW
           </motion.button>
         )}
+        {canPlay && firstStory && (
+          <motion.button className="play-hint" onClick={onPlay} initial={{ opacity: 0, y: -6 }} animate={calm ? { opacity: 0, y: -6 } : { opacity: 1, y: 0 }}
+            transition={{ delay: calm ? 0 : 0.9, duration: 0.4 }}>
+            <span>Tap to see {year === 'all' ? 'all your years' : `your ${year}`} as a story</span>
+          </motion.button>
+        )}
+        {canPlay && createPortal(
+          <AnimatePresence>
+            {away && !calm && (
+              <div className={`play-float ${notice ? 'raised' : ''}`}>
+                <motion.button className="btn btn-primary" onClick={onPlay} initial={{ y: 90, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 90, opacity: 0 }}
+                  transition={{ type: 'spring', stiffness: 320, damping: 28 }} whileTap={{ scale: 0.96 }}>
+                  <span className="play-shine" aria-hidden="true" />
+                  <Play size={16} fill="currentColor" /> Play your {story} TLDW
+                </motion.button>
+              </div>
+            )}
+          </AnimatePresence>, document.body)}
         {syncing && <div className="stats-note" style={{ marginTop: '0.75rem' }}><RefreshCw size={13} className="spin" /> {syncing.label}{syncing.total ? ` · ${syncing.done.toLocaleString('en-IN')} of ${syncing.total.toLocaleString('en-IN')}` : ''}…</div>}
       </div>
 

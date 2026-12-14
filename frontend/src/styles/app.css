@@ -222,7 +222,21 @@
 .year-chip.active { color: var(--on-accent); border-color: transparent; }
 .year-chip .chip-pill { position: absolute; inset: -1px; border-radius: inherit; background: linear-gradient(135deg, var(--accent), var(--accent2)); z-index: 0; }
 .year-chip span { position: relative; z-index: 1; }
-.play-btn { position: relative; margin-top: 1rem; padding: 0.9rem 1.6rem; font-size: 1rem; }
+.play-btn { position: relative; margin-top: 1.1rem; padding: 1rem 1.9rem; font-size: 1.06rem; box-shadow: 0 12px 40px rgba(var(--accent-rgb), 0.5); }
+/* A light that crosses the story's buttons now and then. */
+.play-shine { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; pointer-events: none; }
+.play-shine::before { content: ''; position: absolute; top: 0; bottom: 0; left: -60%; width: 40%; background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.5), transparent); transform: skewX(-20deg); animation: shine 3.4s ease-in-out 1.2s infinite; }
+@keyframes shine { 0% { left: -60%; } 40%, 100% { left: 130%; } }
+/* Till the story's been played once: what the button's for, bobbing under it. */
+.play-hint { position: relative; display: block; margin: 0.95rem auto 0; padding: 0.45rem 0.95rem; border-radius: 999px; background: rgba(var(--accent-rgb), 0.12); border: 1px solid rgba(var(--accent-rgb), 0.35); color: var(--text); font-size: 0.85rem; font-weight: 600; }
+.play-hint span { display: block; animation: bob 1.8s ease-in-out infinite; }
+.play-hint::before { content: ''; position: absolute; top: -6px; left: 50%; width: 10px; height: 10px; margin-left: -5px; background: inherit; border: inherit; border-right: 0; border-bottom: 0; transform: rotate(45deg); }
+@keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+/* Scrolled past it: the story waits at the foot of the screen, above a message if there is one. */
+.play-float { position: fixed; left: 0; right: 0; bottom: calc(22px + env(safe-area-inset-bottom)); z-index: 80; display: flex; justify-content: center; pointer-events: none; transition: bottom 0.25s ease; }
+.play-float.raised { bottom: calc(96px + env(safe-area-inset-bottom)); }
+.play-float .btn { position: relative; pointer-events: auto; padding: 0.8rem 1.4rem; font-size: 0.95rem; box-shadow: 0 12px 34px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.08); }
+@media (prefers-reduced-motion: reduce) { .play-shine::before, .play-hint span, .play-btn::after { animation: none; } }
 .play-btn::after { content: ''; position: absolute; inset: -6px; border-radius: 20px; border: 2px solid rgba(var(--accent-rgb), 0.5); animation: pulse 2.2s ease-out infinite; pointer-events: none; }
 @keyframes pulse { 0% { opacity: 0.8; transform: scale(0.96); } 100% { opacity: 0; transform: scale(1.12); } }
 .stats-note { display: flex; align-items: center; gap: 0.5rem; justify-content: center; margin-top: -0.25rem; font-size: 0.8rem; color: var(--text2); }
@@ -599,6 +613,17 @@ button.tag-chip:hover:not(:disabled) { border-color: rgba(247, 213, 107, 0.6); }
   .tag-row:has(.tag-tick) .tag-on { padding-left: calc(22px + 0.7rem); }
   .tag-pick { padding: 0 1.1rem 0.75rem; }
 }
+/* Is one of the export's lists the theatre list? (ListAsk) */
+.list-rows { padding-top: 0.25rem; }
+.list-row { display: flex; align-items: center; gap: 0.8rem; width: 100%; padding: 0.75rem 0; border-bottom: 1px solid var(--border); color: var(--text); text-align: left; }
+.list-row:last-child { border-bottom: 0; }
+.list-row.on .tag-tick { border-color: #f7d56b; background: #f7d56b; }
+.list-name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.1rem; }
+.list-name b { overflow: hidden; font-size: 0.95rem; text-overflow: ellipsis; white-space: nowrap; }
+.list-name small { color: var(--text2); font-size: 0.78rem; }
+.list-hint { flex: none; padding: 0.15rem 0.55rem; border-radius: 999px; background: rgba(247, 213, 107, 0.14); color: #f7d56b; font-size: 0.72rem; font-weight: 700; }
+[data-theme="matinee"] .list-hint { color: #8a6a10; }
+.ask-foot .btn-primary:disabled { opacity: 0.5; cursor: default; }
 /* A message would cover the buttons, so it waits until the cards are gone. */
 body:has(.ask) .toast { visibility: hidden; }
 .mark-visits { flex: 0 0 auto; white-space: nowrap; }

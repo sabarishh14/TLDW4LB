@@ -14,6 +14,7 @@ import { MONTHS_LONG, MONTHS_SHORT, WEEKDAYS_LONG, dayLabel, languageLabel, peak
 import { countryLabel } from '../lib/region.js';
 import { lockScroll } from '../lib/scrollLock.js';
 import { canCopy, copy, download, drawn, share, xPost } from '../lib/share.js';
+import { shareCode } from '../lib/shareLink.js';
 
 // The story: the year's stats as full-screen slides (the app was Letterboxd Wrapped once). Each slide is
 // shown only when there's something to say; the last is the year on one picture to share. Most slides can
@@ -451,20 +452,24 @@ function Summary({ d, year, username, favourites: chosen, onReplay }) {
     + `${one ? ` ${facts.all ? 'Favourite' : 'Film of the year'}: ${one.name}.` : ''}`;
   const site = location.origin;
 
+  // X can't be handed a picture: the post's link carries the year instead, and X shows the picture the
+  // server draws from it (api/og.js). In the theme's colours, as the picture here is.
+  const postOnX = () => {
+    const look = getComputedStyle(cards.post.current);
+    const colors = ['--accent', '--accent2', '--accent3', '--logo-mix'].map(v => look.getPropertyValue(v).trim().toLowerCase());
+    const tab = window.open(xPost(text, `${site}/s/${shareCode(facts, colors)}`), '_blank');
+    if (tab) tab.opener = null;
+    setNote('Your picture shows under the post on X.');
+  };
+
   const act = (how) => async () => {
     setNote('');
+    if (how === 'x') return postOnX();
     try {
       const picture = await pictureOf(format);
       if (how === 'share') await share(picture, name(format), format === 'post' ? `${text} ${site}` : undefined);
       else if (how === 'save') download(picture, name(format));
       else if (how === 'copy') setNote(await copy(picture) ? `Copied. Paste it with ${PASTE}.` : SORRY);
-      else if (how === 'x') {
-        const copied = await copy(picture);
-        if (!copied) download(picture, name(format));
-        const tab = window.open(xPost(text, site), '_blank');
-        if (tab) tab.opener = null;
-        setNote(copied ? `The picture is copied: paste it into the post with ${PASTE}.` : 'The picture is saved: add it to the post.');
-      }
     } catch {
       setNote(SORRY);
     }

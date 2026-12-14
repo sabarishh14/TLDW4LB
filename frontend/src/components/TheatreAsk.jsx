@@ -173,27 +173,31 @@ function TagStep({ rows, early, films, model, added, onAdd, aim, onAim }) {
  *   mark                     opened from Mark visits, and what they are ('Your 2026 watches'). Without
  *                            it, they're the new ones a sync brought in: Letterboxd's feed has no tags.
  *   diary                    every watch, for the tags given before
+ *   suggest                  {ids, title}: ones to start picked, first, under that heading (the
+ *                            watches a theatre list points to)
  *   onSave(picked, shown, tags)  their ids: the ones picked, and all of them; and {id: [tag]}
  *                            given the picked ones here
  *   onClose()                closed without saving: Mark visits only. The new ones a sync brought in
  *                            are answered however it's closed (nothing tapped: none of them), so
  *                            they aren't left waiting as "new".
  */
-export default function TheatreAsk({ entries, films, country, mark, diary = [], onSave, onClose }) {
+export default function TheatreAsk({ entries, films, country, mark, suggest, diary = [], onSave, onClose }) {
   const [shown] = useState(() => [...entries].reverse());         // what's on screen doesn't change under a finger
   const [was] = useState(() => new Set(shown.filter(isTheatre).map(e => e.id)));
-  const [picked, setPicked] = useState(() => new Set(was));
+  const [likely] = useState(() => new Set((suggest?.ids || []).filter(id => !was.has(id))));
+  const [picked, setPicked] = useState(() => new Set([...was, ...likely]));
   const dialog = useRef(null), close = useRef(null);
   // What still wants an answer first: new ones from Letterboxd's feed (the "3 new" on Mark visits),
   // then the ones still playing in theatres the day you watched them (the likely ones), then the
   // rest. The ones already marked go last, there to unmark. Settled as it opens: nothing moves under a finger.
   const groups = useMemo(() => {
-    const fresh = mark ? new Set(theatreUnknown(shown).map(e => e.id)) : new Set();
-    const asked = shown.filter(e => fresh.has(e.id)), open = shown.filter(e => !fresh.has(e.id) && !was.has(e.id));
+    const fresh = mark ? new Set(theatreUnknown(shown).map(e => e.id).filter(id => !likely.has(id))) : new Set();
+    const listed = shown.filter(e => likely.has(e.id));
+    const asked = shown.filter(e => fresh.has(e.id)), open = shown.filter(e => !fresh.has(e.id) && !was.has(e.id) && !likely.has(e.id));
     const showing = open.filter(e => wasShowing(e, films[e.filmKey], country)), rest = open.filter(e => !showing.includes(e));
     const done = shown.filter(e => was.has(e.id));
-    return [['New from Letterboxd', asked], ['Playing in theatres when you watched', showing],
-      [asked.length || showing.length || done.length ? 'The rest' : '', rest], ['Already marked', done]].filter(([, list]) => list.length);
+    return [[suggest?.title || '', listed], ['New from Letterboxd', asked], ['Playing in theatres when you watched', showing],
+      [listed.length || asked.length || showing.length || done.length ? 'The rest' : '', rest], ['Already marked', done]].filter(([, list]) => list.length);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shown]);
   // A long list gets a search, to find the one you mean without scrolling through the year.

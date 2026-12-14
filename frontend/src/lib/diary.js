@@ -275,3 +275,53 @@ export const kindIn = (year, film, first, country) => (isNewIn(year, film, first
 
 /** Series aren't films: kept, but left out of everything counted. */
 export const isSeries = (film) => film?.media === 'tv';
+
+// A list's name that sounds like the films seen in theatres: "Theatre 2025", "Big screen", "IMAX".
+const THEATRE_LIST = /theat|cinema|big ?screen|imax|fdfs|first day|pvr|multiplex/i;
+export const looksTheatre = (name) => THEATRE_LIST.test(String(name || ''));
+
+/** The one year a list's name is about ("Theatre 2025"), or null. */
+export function listYear(name) {
+  const years = [...new Set(String(name || '').match(/\b(?:19|20)\d{2}\b/g) || [])];
+  return years.length === 1 ? years[0] : null;
+}
+
+/**
+ * The export's lists worth asking about after an import, the likeliest first: the ones with films
+ * in the diary, as {name, films, inDiary}. None when the visitor said none of them before and
+ * there's no new one since (settings.listsSeen, settings.theatreLists).
+ */
+export function listsToAsk(lists, entries, settings = {}) {
+  const keys = new Set(entries.flatMap(e => [e.filmKey, filmKeyOf(e.title, e.year)]));
+  const useful = (lists || []).map(l => ({ ...l, inDiary: l.films.filter(f => keys.has(filmKeyOf(f.title, f.year))).length }))
+    .filter(l => l.inDiary > 0);
+  const seen = new Set(settings.listsSeen || []), chose = settings.theatreLists || [];
+  if (!useful.length || (!chose.length && useful.every(l => seen.has(l.name)))) return null;
+  const rank = (l) => (chose.includes(l.name) ? 2 : looksTheatre(l.name) ? 1 : 0);
+  return useful.sort((a, b) => rank(b) - rank(a) || b.inDiary - a.inDiary || a.name.localeCompare(b.name));
+}
+
+/**
+ * The watches the lists picked as theatre lists point to: {list (to show, oldest first), suggest
+ * (the ids to start picked)}. A list with a year in its name is that year's watches only. Of a
+ * film watched more than once, the watches made while it was in theatres are the likely ones,
+ * else its first.
+ */
+export function theatreFromLists(lists, entries, films, country) {
+  const byFilm = new Map();
+  for (const e of entries) {
+    for (const key of new Set([e.filmKey, filmKeyOf(e.title, e.year)])) byFilm.set(key, [...(byFilm.get(key) || []), e]);
+  }
+  const shown = new Map(), suggest = new Set();
+  for (const l of lists) {
+    const year = listYear(l.name);
+    for (const f of l.films) {
+      const watches = (byFilm.get(filmKeyOf(f.title, f.year)) || []).filter(e => !year || e.date.startsWith(year)).sort(byDate);
+      if (!watches.length) continue;
+      watches.forEach(e => shown.set(e.id, e));
+      const showing = watches.filter(e => wasShowing(e, films[e.filmKey], country));
+      (showing.length ? showing : watches.slice(0, 1)).forEach(e => suggest.add(e.id));
+    }
+  }
+  return { list: [...shown.values()].sort(byDate), suggest: [...suggest] };
+}

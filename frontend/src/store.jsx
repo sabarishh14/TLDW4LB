@@ -44,6 +44,7 @@ export function StoreProvider({ children }) {
   const [busy, setBusy] = useState(null);         // {kind, label, done, total, last}
   const [notice, setNotice] = useState(null);     // {tone, text}
   const [fresh, setFresh] = useState([]);           // ids of the watches the last sync brought in
+  const [lists, setLists] = useState(null);         // the lists the last import had, till asked about (App)
   const state = useRef({ entries: [], films: {} });
   const server = useRef(null);                    // what the server said when the page opened (a promise)
 
@@ -136,6 +137,7 @@ export function StoreProvider({ children }) {
       await keepEntries(next);
       const problem = await lookUp('Finding your films');
       await noteMatched();
+      if (exported.lists?.length) setLists(exported.lists);
       const said = `${next.length.toLocaleString('en-IN')} ${next.length === 1 ? 'watch' : 'watches'} in`;
       if (problem) setNotice({ tone: 'bad', text: `${said}, but posters didn't load. ${problem}` });
       else if (feedProblem) setNotice({ tone: 'bad', text: `${said} from your export, but your Letterboxd feed couldn't be read. It's tried again next time you open this.` });
@@ -150,7 +152,7 @@ export function StoreProvider({ children }) {
     setNotice(null);
     setBusy({ kind: 'read', label: 'Reading your export' });
     try {
-      const { watches, watched: onlyWatched, favourites } = await readExport(await file.arrayBuffer(), file.name);
+      const { watches, watched: onlyWatched, favourites, lists: hisLists } = await readExport(await file.arrayBuffer(), file.name);
       const first = !state.current.entries.length;
       if (favourites.length) updateSettings({ topFour: favourites });
       const { entries: next, added, updated } = mergeWatches(state.current.entries, watches, 'export');
@@ -159,6 +161,7 @@ export function StoreProvider({ children }) {
       await save('watched', onlyWatched);
       const problem = await lookUp('Finding your films');
       if (first) await noteMatched();
+      if (hisLists.length) setLists(hisLists);
       const parts = [`${added.toLocaleString('en-IN')} new watches`];
       if (updated) parts.push(`${updated} updated`);
       setNotice(problem
@@ -364,6 +367,7 @@ export function StoreProvider({ children }) {
     if (text) setNotice({ tone: 'good', text: `${text}.` });
   }, [keepEntries]);
   const seenFresh = useCallback(() => setFresh([]), []);
+  const seenLists = useCallback(() => setLists(null), []);
 
   const forgetUsername = useCallback(() => updateSettings({ username: '', lastSync: null }), [updateSettings]);
 
@@ -378,9 +382,9 @@ export function StoreProvider({ children }) {
 
   const value = useMemo(() => ({
     ready, fresh, seenFresh, entries, films, watched, settings, busy, notice, persistent,
-    setUp, importFile, sync, retryUnmatched, rematch, leaveOut, putBack, setTheatre, answerTheatre, updateSettings, forgetUsername, wipe,
+    setUp, importFile, sync, retryUnmatched, rematch, leaveOut, putBack, setTheatre, answerTheatre, updateSettings, forgetUsername, wipe, lists, seenLists,
     dismissNotice: () => setNotice(null),
-  }), [ready, fresh, seenFresh, entries, films, watched, settings, busy, notice, setUp, importFile, sync, retryUnmatched, rematch, leaveOut, putBack, setTheatre, answerTheatre, updateSettings, forgetUsername, wipe]);
+  }), [ready, fresh, seenFresh, entries, films, watched, settings, busy, notice, setUp, importFile, sync, retryUnmatched, rematch, leaveOut, putBack, setTheatre, answerTheatre, updateSettings, forgetUsername, wipe, lists, seenLists]);
 
   return <Store.Provider value={value}>{children}</Store.Provider>;
 }

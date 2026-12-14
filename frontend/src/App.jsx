@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useSt
 import { AnimatePresence, motion } from 'framer-motion';
 import { useStore } from './store.jsx';
 import { computeStats } from './lib/stats.js';
-import { isSeries, oneFilmEach, theatreUnknown } from './lib/diary.js';
+import { isSeries, listsToAsk, oneFilmEach, theatreFromLists, theatreUnknown } from './lib/diary.js';
 import { homeCountry } from './lib/region.js';
 import { lockScroll } from './lib/scrollLock.js';
 import { Busy, Footer, Toast, TopBar } from './components/Chrome.jsx';
@@ -13,6 +13,7 @@ import FilmModal from './components/FilmModal.jsx';
 import Settings from './components/Settings.jsx';
 import Intro from './components/Intro.jsx';
 import TheatreAsk from './components/TheatreAsk.jsx';
+import ListAsk from './components/ListAsk.jsx';
 // The story (and its book, share pictures and face-off) is the biggest part of the app, and only
 // needed once Play is tapped: it comes separately, fetched in the background once the stats show.
 const loadWrapped = () => import('./components/Wrapped.jsx');
@@ -27,7 +28,7 @@ const pageMotion = {
 };
 
 export default function App() {
-  const { ready, entries: all, films, settings, busy, fresh, seenFresh, setTheatre, answerTheatre, retryUnmatched, updateSettings } = useStore();
+  const { ready, entries: all, films, settings, busy, fresh, seenFresh, lists, seenLists, setTheatre, answerTheatre, retryUnmatched, updateSettings } = useStore();
   // Series (Letterboxd lists some miniseries) are kept, but nothing counts or shows them.
   const entries = useMemo(() => oneFilmEach(all.filter(e => !isSeries(films[e.filmKey])), films), [all, films]);
   const [page, setPage] = useState('stats');
@@ -61,13 +62,34 @@ export default function App() {
   // When a sync brings in new watches: which of them were in a theatre? (Letterboxd's feed has no
   // tags.) It waits until nothing else is open. Mark visits shows the year's watches any time.
   const unknown = useMemo(() => theatreUnknown(entries), [entries]);
-  const [asking, setAsking] = useState(null);       // {list, mark}
+  const [asking, setAsking] = useState(null);       // {list, mark, suggest}
+  // After an import: is one of its lists the films seen in theatres? Once it's done and nothing's open.
+  // The lists ticked pick their watches on the theatre sheet, to check before they're saved.
+  const askLists = useMemo(() => (lists ? listsToAsk(lists, entries, settings) : null), [lists, entries, settings]);
+  const listing = !!askLists && !busy && !intro && !asking && !openFilm && !settingsOpen && !playing;
+  useEffect(() => { if (lists && !busy && !askLists) seenLists(); }, [lists, busy, askLists, seenLists]);
+  const doneLists = (names) => {
+    updateSettings({ theatreLists: names, listsSeen: [...new Set([...(settings.listsSeen || []), ...lists.map(l => l.name)])] });
+    seenLists();
+  };
+  const pickLists = (names) => {
+    doneLists(names);
+    const { list, suggest } = theatreFromLists(askLists.filter(l => names.includes(l.name)), entries, films, COUNTRY);
+    const from = names.length === 1 ? `From “${names[0]}”` : 'From your lists';
+    if (list.length) setAsking({ list, mark: from, suggest: { ids: suggest, title: 'Picked from your list' } });
+  };
   useEffect(() => {
-    if (!fresh.length || intro || asking || openFilm || settingsOpen || playing) return;
+    if (!fresh.length || intro || asking || listing || openFilm || settingsOpen || playing) return;
     const ids = new Set(fresh), list = unknown.filter(e => ids.has(e.id));
     seenFresh();
     if (list.length) setAsking({ list });
-  }, [fresh, intro, asking, openFilm, settingsOpen, playing, unknown, seenFresh]);
+  }, [fresh, intro, asking, listing, openFilm, settingsOpen, playing, unknown, seenFresh]);
+  // The story's button says what it's for each visit, till it's been played.
+  const [played, setPlayed] = useState(() => { try { return !!sessionStorage.getItem('tldw-played'); } catch { return false; } });
+  const playStory = () => {
+    setPlaying(true); setPlayed(true);
+    try { sessionStorage.setItem('tldw-played', '1'); } catch { /* private mode: the hint's back next time, that's all */ }
+  };
   const inYear = (e) => shownYear === 'all' || e.date.startsWith(shownYear);
   const markVisits = () => setAsking(shownYear === 'all' ? { list: entries.slice(-60), mark: 'Your latest watches' }
     : { list: entries.filter(inYear), mark: `Your ${shownYear} watches` });
@@ -101,7 +123,7 @@ export default function App() {
             </motion.div>
           ) : (
             <motion.div key="stats" {...pageMotion}>
-              <StatsPage stats={stats} year={shownYear} country={COUNTRY} years={years} setYear={setYear} onPlay={() => setPlaying(true)}
+              <StatsPage stats={stats} year={shownYear} country={COUNTRY} years={years} setYear={setYear} onPlay={playStory} firstStory={!played} calm={intro || listing || !!asking || !!openFilm || settingsOpen || playing}
                 onOpen={setOpenFilm} onFilter={showFilms} unmatched={busy ? [] : unmatched} onRetry={retryUnmatched} hasFeedOnly={hasFeedOnly} noUsername={!settings.username}
                 syncing={busy?.quiet ? busy : null} toMark={unknown.filter(inYear).length} onMark={markVisits} />
             </motion.div>
@@ -114,7 +136,10 @@ export default function App() {
         {openFilm && <FilmModal key="film" filmKey={openFilm} entries={entries} films={films} onClose={() => setOpenFilm(null)} onTheatre={setTheatre} />}
       </AnimatePresence>
       <AnimatePresence>
-        {asking && <TheatreAsk key="theatre" entries={asking.list} mark={asking.mark} films={films} country={COUNTRY}
+        {listing && <ListAsk key="lists" lists={askLists} chosen={settings.theatreLists} onPick={pickLists} onNone={() => doneLists([])} />}
+      </AnimatePresence>
+      <AnimatePresence>
+        {asking && <TheatreAsk key="theatre" entries={asking.list} mark={asking.mark} suggest={asking.suggest} films={films} country={COUNTRY}
           diary={entries} onSave={(picked, shown, tags) => { setAsking(null); answerTheatre(picked, shown, tags); }} onClose={() => setAsking(null)} />}
       </AnimatePresence>
       <AnimatePresence>{settingsOpen && <Settings key="settings" onClose={() => setSettingsOpen(false)} />}</AnimatePresence>

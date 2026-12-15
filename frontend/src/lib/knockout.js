@@ -1,27 +1,56 @@
-// The story's face-off. Films meet two at a time: the first round's matches in order, then their
-// winners'. Everything follows from who won each match so far.
+// The story's face-off: two of the top five at a time, until their whole order is known. Films rated
+// the same meet first. Then the best of the lower rated takes on the ones above, and climbs as long as
+// it wins, to the very top if that's where it belongs. Losing costs a place, never the top five, and
+// nothing already said (or that follows from it) is asked again. All of it follows from the answers.
 
-// The two best rated can only meet in the final.
-const SEEDS = { 8: [0, 7, 3, 4, 1, 6, 2, 5], 4: [0, 3, 1, 2], 2: [0, 1] };
+const UPSET = 0.3;       // how likely a film half a star lower is the better one, next to the other way round
 
-/** 2, 4 or 8 films, best first, in the order they meet. */
-export const drawOf = (films) => SEEDS[films.length].map(i => films[i]);
+const orders = (films) => (films.length ? films.flatMap((f, i) => orders(films.filter((_, j) => j !== i)).map(rest => [f, ...rest])) : [[]]);
 
-/** The two in a match, once the ones before it are decided. */
-export function pairIn(draw, winners, match) {
-  const field = [...draw, ...winners];
-  return [field[match * 2], field[match * 2 + 1]];
+/**
+ * Every order the films could still be in. films: two to five, best rated first.
+ *   answers   [[the one loved more, the other]]
+ */
+export const ordersLeft = (films, answers) => orders(films).filter(o => answers.every(([won, lost]) => o.indexOf(won) < o.indexOf(lost)));
+
+/** The two to ask about next, the better rated first; null once there's one order left. */
+export function nextPair(films, left) {
+  // How likely an order is: less for every film above one it's rated under.
+  const odds = left.map(o => o.reduce((all, f, i) => o.slice(i + 1).reduce((x, g) => (g.rating > f.rating ? x * UPSET ** ((g.rating - f.rating) * 2) : x), all), 1));
+  const sum = odds.reduce((a, b) => a + b, 0), open = [];
+  films.forEach((a, i) => films.slice(i + 1).forEach((b) => {
+    const first = left.map(o => o.indexOf(a) < o.indexOf(b));
+    if (first.every(Boolean) || !first.some(Boolean)) return;
+    open.push({ pair: [a, b], even: a.rating === b.rating, off: Math.abs(odds.reduce((n, x, k) => n + (first[k] ? x : 0), 0) / sum - 0.5) });
+  }));
+  // Equals first, the lowest rated of them; and then whichever answer settles the most.
+  open.sort((x, y) => y.even - x.even || (x.even ? x.pair[0].rating - y.pair[0].rating : 0) || (Math.abs(x.off - y.off) > 1e-9 ? x.off - y.off : films.indexOf(y.pair[0]) - films.indexOf(x.pair[0])));
+  return open[0]?.pair || null;
 }
 
-/** All of them in the order they came, once it's over. Out in the same round, whoever lost to the
- *  better-placed film comes first. */
-export function placesOf(draw, winners) {
-  const places = [winners[winners.length - 1]];
-  for (let end = winners.length, size = 1; end > 0; end -= size, size *= 2) {
-    const matches = Array.from({ length: size }, (_, i) => end - size + i);
-    places.push(...places.map(film => pairIn(draw, winners, matches.find(m => winners[m] === film)).find(m => m !== film)));
+/** Whether a match is for the top: nobody else can still be first. */
+export const forTheTop = (left, pair) => left.every(o => pair.includes(o[0]));
+
+/** A film's place, 1 to 5, if it's settled. */
+export const placeOf = (left, film) => (left.every(o => o.indexOf(film) === left[0].indexOf(film)) ? left[0].indexOf(film) + 1 : null);
+
+/**
+ * A top five as the face-off left it: its films in their order, and any other where its rating puts it.
+ *   list      {films, also}: the top five by rating, and the ones level with the fifth
+ *   places    the face-off's films in order, the winner first (none if it wasn't played)
+ * also: the films rated as the fifth that don't fit.
+ */
+export function withPicks(list, places) {
+  const all = new Map([...places, ...list.films, ...list.also].map(m => [m.film_key, m]));     // a film in both has its details from the list
+  const pool = places.map(m => all.get(m.film_key));
+  for (const m of all.values()) {
+    if (pool.includes(m)) continue;
+    // Under its equals and the better rated, and never above the winner.
+    const under = pool.reduce((at, x, i) => ((x.rating || 0) >= (m.rating || 0) ? i : at), places.length ? 0 : -1);
+    pool.splice(under + 1, 0, m);
   }
-  return places;
+  const films = pool.slice(0, 5), fifth = films[films.length - 1]?.rating;
+  return { films, also: films.length === 5 ? pool.slice(5).filter(m => m.rating && m.rating === fifth) : [] };
 }
 
 /**

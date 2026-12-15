@@ -943,23 +943,27 @@ body.intro-cover .topbar, body.intro-cover .page, body.intro-cover .footer, body
 .contender.picked b { opacity: 0; }
 .versus { position: absolute; z-index: 4; top: calc(50% - 50px); left: calc(50% - 25px); display: grid; place-items: center; width: 50px; height: 50px; border-radius: 50%; background: #fff; color: #111; font-family: var(--font-display); font-size: 1rem; font-weight: 800; box-shadow: 0 8px 26px rgba(0, 0, 0, 0.5); pointer-events: none; }
 .ring.final .versus { background: #f7d56b; }
-.bracket { display: flex; justify-content: center; gap: 7px; }
-.bracket span { width: 28px; aspect-ratio: 2 / 3; overflow: hidden; border-radius: 5px; background: rgba(255, 255, 255, 0.2); transition: opacity 0.45s, transform 0.45s cubic-bezier(0.34, 1.6, 0.64, 1), box-shadow 0.3s; }
+.bracket { display: flex; justify-content: center; gap: 7px; margin-top: 0.3rem; }
+.bracket span { position: relative; width: 32px; aspect-ratio: 2 / 3; overflow: hidden; border-radius: 5px; background: rgba(255, 255, 255, 0.2); transition: opacity 0.45s, transform 0.45s cubic-bezier(0.34, 1.6, 0.64, 1), box-shadow 0.3s; }
 .bracket img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .bracket .up { transform: translateY(-5px) scale(1.12); box-shadow: 0 0 0 2px #fff; }
-.bracket .out { opacity: 0.22; transform: scale(0.82); }
+.bracket b { position: absolute; left: 50%; bottom: 2px; display: grid; place-items: center; width: 17px; height: 17px; margin-left: -8.5px; border-radius: 50%; background: #f7d56b; color: #1b1608; font-size: 0.68rem; font-weight: 800; }
+.stay { font-size: 0.8rem; font-weight: 600; opacity: 0.75; }
 .bracket .free { background: none; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.45); }
 /* Who's in, when more films share the last rating than there's room for */
 .entry p { flex: none; min-height: 1.5em; font-size: 0.9rem; }
 .entry-films { display: grid; grid-template-columns: repeat(5, 1fr); align-content: start; gap: 9px; width: 100%; min-height: 150px; padding: 5px 5px 24px; -webkit-mask: linear-gradient(#000 calc(100% - 24px), transparent); mask: linear-gradient(#000 calc(100% - 24px), transparent); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; pointer-events: auto; touch-action: pan-y; }
 .entry-films::-webkit-scrollbar { display: none; }
-.entry-films button { position: relative; aspect-ratio: 2 / 3; border-radius: 10px; color: #fff; }
+.entry-film { position: relative; aspect-ratio: 2 / 3; border-radius: 10px; color: #fff; }
 .entry-films img, .entry-films .no-poster { display: block; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; opacity: 0.5; transition: opacity 0.2s; }
 .entry-films .no-poster { display: grid; padding: 0.4rem; overflow: hidden; font-size: 0.7rem; line-height: 1.2; }
 .entry-films .in img, .entry-films .in .no-poster { opacity: 1; }
 .entry-films .in { box-shadow: 0 0 0 3px #f7d56b; }
 .entry-films i { position: absolute; top: 5px; right: 5px; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, 0.8); background: rgba(0, 0, 0, 0.45); color: #1b1608; }
 .entry-films .in i { border-color: #f7d56b; background: #f7d56b; }
+.entry-film { color: #fff; }
+.entry-rating { grid-column: 1 / -1; padding-top: 0.5rem; text-align: left; }
+.entry-lower { grid-column: 1 / -1; padding: 0.6rem; color: #fff; font-size: 0.85rem; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .slide .entry-go { flex: none; margin-top: 0.3rem; padding: 0.75rem 2.4rem; background: #fff; color: #111; }
 .entry-go:disabled { opacity: 0.45; }
 .entry .skip { margin-top: -0.4rem; }
@@ -992,6 +996,7 @@ body.intro-cover .topbar, body.intro-cover .page, body.intro-cover .footer, body
   .share-card .grid2 { gap: 0.5rem; }
   .share-card .stat { padding: 0.45rem 0.7rem; }
   .card-films { margin-top: 0.6rem; }
+  .ring { margin-top: 0.8rem; }
 }
 @media (max-height: 570px) {
   .slide { gap: 0.4rem; }

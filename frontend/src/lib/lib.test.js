@@ -7,7 +7,7 @@ import { parseCsv } from './csv.js';
 import { readExport, readList, isTheatreTag, usernameOf, ExportError } from './letterboxdExport.js';
 import { byTitle, dropGone, filmKeyOf, listYear, listsToAsk, looksTheatre, theatreFromLists, isFirstDay, isNewIn, isSeries, isTheatre, mergeWatches, oneFilmEach, outdatedFilms, theatreUnknown, titleMatched, unmatchedFilms, wasShowing } from './diary.js';
 import { flipPlan } from './flipbook.js';
-import { drawOf, entryOf, pairIn, placesOf, tapped } from './knockout.js';
+import { entryOf, forTheTop, nextPair, ordersLeft, placeOf, tapped, withPicks } from './knockout.js';
 import { computeStats } from './stats.js';
 import { FILTERS, RATINGS, SORTS, applyFilter, choicesFor, contextOf, datesText, listsFilms, textOf, withDates } from './filters.js';
 import { themeOf } from './themes.js';
@@ -356,15 +356,48 @@ test('theatre visits to ask about: from the feed, not answered, and the likely o
   assert.equal(showing('2026-01-30', { releases: { IN: '2026-01-30' }, online: { IN: '2026-01-30' } }), false);        // straight to online
 });
 
-test('face-off: the two best meet last, and everyone ends up with a place', () => {
-  const play = (n, won) => {
-    const draw = drawOf(Array.from({ length: n }, (_, i) => i + 1)), winners = [];
-    for (let m = 0; m < n - 1; m++) winners.push(won(pairIn(draw, winners, m)));
-    return placesOf(draw, winners);
+test('face-off: whatever they love, the top five comes out in that order', () => {
+  const every = (a) => (a.length ? a.flatMap((x, i) => every(a.filter((_, k) => k !== i)).map(rest => [x, ...rest])) : [[]]);
+  const play = (films, loved) => {
+    const met = [];
+    for (let answers = []; ;) {
+      const left = ordersLeft(films, answers), pair = nextPair(films, left);
+      if (!pair) return { met, order: left[0] };
+      met.push({ names: pair.map(f => f.film_key).join(''), even: pair[0].rating === pair[1].rating, top: forTheTop(left, pair) });
+      const [a, b] = pair;
+      answers = [...answers, loved.indexOf(a) < loved.indexOf(b) ? [a, b] : [b, a]];
+    }
   };
-  const better = (pair) => Math.min(...pair), worse = (pair) => Math.max(...pair);
-  assert.deepEqual(play(8, better), [1, 2, 4, 3, 8, 7, 5, 6]);
-  assert.deepEqual([play(8, worse)[0], new Set(play(8, worse)).size, play(4, better), play(2, worse)], [8, 8, [1, 2, 4, 3], [2, 1]]);
+  const field = (ratings) => ratings.map((rating, i) => ({ film_key: 'abcde'[i], rating }));
+  for (const [ratings, most] of [[[4.5, 4, 4, 4, 4], 6], [[5, 5, 5, 4, 4], 5], [[5, 5, 5, 5, 5], 7], [[5, 4.5, 4, 3.5, 3], 4], [[5, 4], 1]]) {
+    const films = field(ratings);
+    for (const loved of every(films)) {
+      const { met, order } = play(films, loved);
+      assert.deepEqual(order, loved);
+      // Equals first. And when the ratings hold, it's short.
+      assert.ok(met.every((m, i) => !i || met[i - 1].even >= m.even));
+      if (loved.every((f, i) => !i || loved[i - 1].rating >= f.rating)) assert.ok(met.length <= most);
+    }
+  }
+  // The best of three 4s beats the 5, for the top spot, and the 5 is still second or so: never out.
+  const [a, b, c, d] = field([5, 4, 4, 4]);
+  const { met, order } = play([a, b, c, d], [c, a, b, d]);
+  assert.deepEqual([met.filter(m => !m.even).map(m => m.names)[0], met.find(m => !m.even).top, order], ['ac', true, [c, a, b, d]]);
+  const left = ordersLeft([a, b], []);
+  assert.deepEqual([placeOf(left, a), placeOf(ordersLeft([a, b], [[b, a]]), a)], [null, 2]);
+});
+
+test('face-off: the top five after it is the films that played, as they came', () => {
+  const film = (film_key, rating) => ({ film_key, rating });
+  const [a, b, c, d, e, f, g] = [film('a', 5), film('b', 4), film('c', 4), film('d', 4), film('e', 4), film('f', 4), film('g', 4)];
+  const list = { films: [a, b, c, d, e], also: [f, g] }, keys = ({ films, also }) => [films, also].map(x => x.map(m => m.film_key).join(''));
+  assert.deepEqual(keys(withPicks(list, [])), ['abcde', 'fg']);
+  assert.deepEqual(keys(withPicks({ films: [], also: [] }, [])), ['', '']);
+  assert.deepEqual(keys(withPicks(list, [g, f, a, b, c])), ['gfabc', 'de']);                 // two 4s over the 5, as they said
+  assert.deepEqual(keys(withPicks(list, [c])), ['cabde', 'fg']);                             // only a winner kept
+  // Logged after it was played: under its equals, so the order they gave stands.
+  assert.deepEqual(keys(withPicks({ films: [a, film('h', 5), b, c, d], also: [e, f, g] }, [g, f, a, b, c])), ['gfahb', 'cde']);
+  assert.deepEqual(keys(withPicks({ films: [film('h', 5), b, c, d, e], also: [] }, [b, c, d, e])), ['bhcde', '']);
 });
 
 test('more stats: people, release days, last year, milestones, places and decades', () => {
@@ -618,22 +651,22 @@ test('face-off: films level with the last one in are never dropped without askin
   };
   ['Top', ...'ABCDEFGHIJ', 'Low'].forEach((t, i) => add(t, t === 'Top' ? 5 : t === 'Low' ? 3 : 4, i));
   const w = computeStats(entries, films, '2026', new Date(2026, 11, 8)).wrapped;
-  assert.deepEqual([w.contenders.length, w.tied_out.map(m => m.name)], [8, ['H', 'I', 'J']]);     // not Low
+  assert.deepEqual([w.contenders.length, w.tied_out.map(m => m.name).join(''), w.rated_below.map(m => m.name)], [5, 'EFGHIJ', ['Low']]);
   const { sure, level, places } = entryOf(w.contenders, w.tied_out);
-  assert.deepEqual([sure.map(m => m.name), level.map(m => m.name).join(''), places], [['Top'], 'ABCDEFGHIJ', 7]);
+  assert.deepEqual([sure.map(m => m.name), level.map(m => m.name).join(''), places], [['Top'], 'ABCDEFGHIJ', 4]);
 
   const names = (picks) => picks.map(p => p.film.name).join('');
   const of = (name) => level.find(m => m.name === name);
   let picks = level.slice(0, places).map(film => ({ film, own: false }));
   picks = tapped(picks, of('J'), places);
-  assert.equal(names(picks), 'ABCDEFJ');                                        // the last one put there makes room
+  assert.equal(names(picks), 'ABCJ');                                        // the last one put there makes room
   picks = tapped(picks, of('H'), places);
-  assert.equal(names(picks), 'ABCDEJH');                                        // and not the one just picked
-  assert.equal(names(tapped(picks, of('A'), places)), 'BCDEJH');
+  assert.equal(names(picks), 'ABJH');                                        // and not the one just picked
+  assert.equal(names(tapped(picks, of('A'), places)), 'BJH');
   const own = picks.map(p => ({ ...p, own: true }));
   assert.equal(tapped(own, of('I'), places), own);                              // all picked by hand: nothing goes by itself
 
   // Nobody level and left out: nothing to ask.
-  assert.deepEqual(computeStats(entries.slice(0, 8), films, '2026', new Date(2026, 11, 8)).wrapped.tied_out, []);
+  assert.deepEqual(computeStats(entries.slice(0, 5), films, '2026', new Date(2026, 11, 8)).wrapped.tied_out, []);
   assert.deepEqual(computeStats([], {}, '2026', new Date(2026, 11, 8)).wrapped.tied_out, []);
 });

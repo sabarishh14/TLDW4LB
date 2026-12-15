@@ -3,6 +3,7 @@ import { CalendarDays, Clapperboard, Flame, Hourglass, Popcorn, Star, Ticket } f
 import { Face } from './StatsMore.jsx';
 import { Fit, Logo, Stars } from './ui.jsx';
 import { MONTHS_LONG, MONTHS_SHORT, peakIndex, plural, poster } from '../lib/format.js';
+import { withPicks } from '../lib/knockout.js';
 
 // The year on one picture, to post. Drawn at the size it's shared at (1080 pixels wide), and shown
 // smaller. A post (4:5) is the whole of it in a feed, on X or Instagram, with nothing to open: the top
@@ -18,18 +19,6 @@ function namesOf(films, room = 58) {
   const names = films.slice(0, shown).map(m => m.name), rest = films.length - shown;
   if (rest) return `${names.join(', ')} and ${rest} more`;
   return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
-}
-
-/**
- * A top five as the face-off left it: its films first, the winner on top, then the rest by rating.
- * places: the face-off's films, winner first (none if it wasn't played). also: the films rated as the
- * fifth that don't fit.
- */
-export function withPicks(list, places) {
-  // Where a film is in both, it keeps its place from the face-off and its details from the list.
-  const pool = [...new Map([...places, ...list.films, ...list.also].map(m => [m.film_key, m])).values()];
-  const films = pool.slice(0, 5), fifth = films[films.length - 1]?.rating;
-  return { films, also: films.length === 5 ? pool.slice(5).filter(m => m.rating && m.rating === fifth) : [] };
 }
 
 /** What the cards say. places: as for withPicks. */

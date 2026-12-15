@@ -271,8 +271,8 @@ export function computeStats(entries, films, year = 'all', today = new Date(), c
   const films_by_decade = Object.keys(decades).map(Number).sort((a, b) => b - a)
     .map(decade => ({ decade, count: decades[decade].length, top: favourites(decades[decade], 3) }));
 
-  // For the story. Every film once, in the order first watched, for its book. And the best few, to choose
-  // the favourite from: between equals, one with a heart, then watched more, then seen in a theatre.
+  // For the story. Every film once, in the order first watched, for its book. And the top five, for the
+  // face-off to put in order: between equals, one with a heart, then watched more, then seen in a theatre.
   const reel = [], times = {}, trips = {};
   for (const e of logs) {
     if (!times[e.filmKey]) reel.push({ ...card(e), date: e.date, rating: bestEver[e.filmKey] || null, liked: loved.has(e.filmKey), kind: kinds[e.filmKey] });
@@ -282,9 +282,12 @@ export function computeStats(entries, films, year = 'all', today = new Date(), c
   const ranked = [...allRated].sort((a, b) => b.rating - a.rating || loved.has(b.film_key) - loved.has(a.film_key)
     || times[b.film_key] - times[a.film_key] || (trips[b.film_key] || 0) - (trips[a.film_key] || 0));
   const inIt = ranked.filter(m => year === 'all' || kinds[m.film_key] === 'new');
-  const contenders = inIt.slice(0, [8, 4, 2].find(n => inIt.length >= n) || 0);
+  const contenders = inIt.length > 1 ? inIt.slice(0, 5) : [];
   // Rated the same as the last one in, and left out only for room: theirs to swap in (FaceOff).
-  const tied_out = inIt.slice(contenders.length).filter(m => m.rating === contenders[contenders.length - 1]?.rating);
+  const least = contenders[contenders.length - 1]?.rating, others = inIt.slice(contenders.length);
+  const tied_out = others.filter(m => m.rating === least);
+  // And rated up to a star lower, for when one of those is the year's best all the same.
+  const rated_below = others.filter(m => m.rating < least && m.rating >= least - 1);
   // What you went back to, with how often you watched it that year.
   const again = reel.filter(m => m.kind === 'again')
     .map(m => ({ ...m, times: times[m.film_key] }))
@@ -303,9 +306,9 @@ export function computeStats(entries, films, year = 'all', today = new Date(), c
     films_by_year, films_by_language, all_languages, films_by_country, films_by_decade, most_rewatched, longest_streak,
     people, first_day, first_days, compare, milestones, next_milestone, by_date, theatre_days,
     wrapped: {
-      top_all: topFive(allRated),
-      top_released: topFive(ofKind('new')),
-      top_older: topFive(ofKind('old')),
+      top_all: topFive(ranked),
+      top_released: topFive(ranked.filter(m => kinds[m.film_key] === 'new')),
+      top_older: topFive(ranked.filter(m => kinds[m.film_key] === 'old')),
       top_directors: people.directors.slice(0, 5).map(({ name, count, films: of }) => ({ name, count, films: of })),
       top_genres: topCounts(genres, 5),
       first: logs.length ? { ...card(logs[0]), date: logs[0].date } : null,
@@ -315,7 +318,7 @@ export function computeStats(entries, films, year = 'all', today = new Date(), c
       rewatches: logs.filter(e => e.rewatch).length,
       matched: uniqueKeys.filter(k => films[k]).length,
       kinds: year === 'all' ? null : { new: howMany('new'), old: howMany('old'), again: howMany('again') },
-      reel, contenders, tied_out, again,
+      reel, contenders, tied_out, rated_below, again,
     },
   };
 }

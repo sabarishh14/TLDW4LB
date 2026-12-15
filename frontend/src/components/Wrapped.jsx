@@ -4,7 +4,8 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Check, Copy, Download, Flame, Heart, Pause, Play, Repeat2, RotateCcw, Share2, X } from 'lucide-react';
 import { MiniWorld, loadWorld } from './CountryMap.jsx';
 import FaceOff from './FaceOff.jsx';
-import { PostCard, SIZES, StoryCard, factsOf, withPicks } from './ShareCards.jsx';
+import { PostCard, SIZES, StoryCard, factsOf } from './ShareCards.jsx';
+import { withPicks } from '../lib/knockout.js';
 import { onPhone } from './Start.jsx';
 import { Face } from './StatsMore.jsx';
 import StoryBook from './StoryBook.jsx';
@@ -96,9 +97,14 @@ function Kinds({ kinds }) {
   );
 }
 
-/** How the face-off ended, the winner first (an early one kept only that). None if the winner isn't one of those films any more. */
+/**
+ * How the face-off ended, the winner first. None if the winner isn't one of those films any more. Only
+ * the winner of one from before it kept to the top five: early ones kept just that, and in the later
+ * ones of eight, films met others rated higher, so the rest of their order says little.
+ */
 function placesIn(w, favourites, year) {
-  const places = [].concat(favourites?.[year] || []).map(key => w.reel.find(m => m.film_key === key && (!m.kind || m.kind === 'new')));
+  const kept = [].concat(favourites?.[year] || []);
+  const places = (kept.length > 5 ? kept.slice(0, 1) : kept).map(key => w.reel.find(m => m.film_key === key && (!m.kind || m.kind === 'new')));
   return places[0] ? places.filter(Boolean) : [];
 }
 
@@ -205,7 +211,7 @@ function buildSlides(d, year, book) {
   if (!enough(released) && !enough(older) && enough(top)) slides.push(topSlide('favourites', `Your top ${top.films.length}`, 'The ones you loved most', top, picked));
   if (w.contenders.length) {
     slides.push({ id: 'faceoff', manual: true, render: ({ favourites, onPick, ...api }) => (
-      <FaceOff films={w.contenders} out={w.tied_out} title={year === 'all' ? 'Favourite film' : `Film of ${year}`} places={placesIn(w, favourites, year)} onPick={places => onPick(places.map(m => m.film_key))} {...api} />
+      <FaceOff films={w.contenders} level={w.tied_out} below={w.rated_below} title={year === 'all' ? 'Favourite film' : `Film of ${year}`} places={placesIn(w, favourites, year)} onPick={places => onPick(places.map(m => m.film_key))} {...api} />
     ) });
   }
   if (enough(older)) slides.push(topSlide('older', 'Old is gold', 'Your favourite first watches', older));

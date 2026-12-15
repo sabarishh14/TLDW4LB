@@ -7,7 +7,7 @@ import { parseCsv } from './csv.js';
 import { readExport, readList, isTheatreTag, usernameOf, ExportError } from './letterboxdExport.js';
 import { byTitle, dropGone, filmKeyOf, listYear, listsToAsk, looksTheatre, theatreFromLists, isFirstDay, isNewIn, isSeries, isTheatre, mergeWatches, oneFilmEach, outdatedFilms, theatreUnknown, titleMatched, unmatchedFilms, wasShowing } from './diary.js';
 import { flipPlan } from './flipbook.js';
-import { drawOf, pairIn, placesOf } from './knockout.js';
+import { drawOf, entryOf, pairIn, placesOf, tapped } from './knockout.js';
 import { computeStats } from './stats.js';
 import { FILTERS, RATINGS, SORTS, applyFilter, choicesFor, contextOf, datesText, listsFilms, textOf, withDates } from './filters.js';
 import { themeOf } from './themes.js';
@@ -607,4 +607,33 @@ test('lists: which to ask about, and the watches a theatre list points to', () =
   const y = theatreFromLists([{ name: 'Theatre 2025', films: lists[2].films }], entries, films, 'IN');
   assert.deepEqual(y.list.map(e => e.date), ['2025-04-20', '2025-05-01', '2025-06-01']);
   assert.deepEqual(y.suggest.sort(), ['heat|1995@2025-05-01', 'sinners|2025@2025-04-20']);
+});
+
+test('face-off: films level with the last one in are never dropped without asking', () => {
+  const films = {}, entries = [];
+  const add = (title, rating, i) => {
+    const filmKey = filmKeyOf(title, '2026');
+    films[filmKey] = { tmdb_id: i + 1, release_year: 2026 };
+    entries.push({ id: title, filmKey, title, year: '2026', date: `2026-01-${String(i + 1).padStart(2, '0')}`, rating, tags: [] });
+  };
+  ['Top', ...'ABCDEFGHIJ', 'Low'].forEach((t, i) => add(t, t === 'Top' ? 5 : t === 'Low' ? 3 : 4, i));
+  const w = computeStats(entries, films, '2026', new Date(2026, 11, 8)).wrapped;
+  assert.deepEqual([w.contenders.length, w.tied_out.map(m => m.name)], [8, ['H', 'I', 'J']]);     // not Low
+  const { sure, level, places } = entryOf(w.contenders, w.tied_out);
+  assert.deepEqual([sure.map(m => m.name), level.map(m => m.name).join(''), places], [['Top'], 'ABCDEFGHIJ', 7]);
+
+  const names = (picks) => picks.map(p => p.film.name).join('');
+  const of = (name) => level.find(m => m.name === name);
+  let picks = level.slice(0, places).map(film => ({ film, own: false }));
+  picks = tapped(picks, of('J'), places);
+  assert.equal(names(picks), 'ABCDEFJ');                                        // the last one put there makes room
+  picks = tapped(picks, of('H'), places);
+  assert.equal(names(picks), 'ABCDEJH');                                        // and not the one just picked
+  assert.equal(names(tapped(picks, of('A'), places)), 'BCDEJH');
+  const own = picks.map(p => ({ ...p, own: true }));
+  assert.equal(tapped(own, of('I'), places), own);                              // all picked by hand: nothing goes by itself
+
+  // Nobody level and left out: nothing to ask.
+  assert.deepEqual(computeStats(entries.slice(0, 8), films, '2026', new Date(2026, 11, 8)).wrapped.tied_out, []);
+  assert.deepEqual(computeStats([], {}, '2026', new Date(2026, 11, 8)).wrapped.tied_out, []);
 });

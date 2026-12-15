@@ -23,3 +23,24 @@ export function placesOf(draw, winners) {
   }
   return places;
 }
+
+/**
+ * Who's in on rating alone, and who's level for the places left: the films in, and the ones rated the
+ * same as the last of them that there's no room for.
+ */
+export function entryOf(films, out) {
+  const sure = films.filter(m => m.rating > films[films.length - 1].rating);
+  return { sure, level: [...films.slice(sure.length), ...out], places: films.length - sure.length };
+}
+
+/**
+ * A tap on one of the level films. picks: [{film, own}], own if tapped in rather than put there. In, it
+ * comes out; out, it goes in, in place of the last one put there if it's full. Full of taps: unchanged.
+ */
+export function tapped(picks, film, places) {
+  if (picks.some(p => p.film === film)) return picks.filter(p => p.film !== film);
+  const added = { film, own: true };
+  if (picks.length < places) return [...picks, added];
+  const give = picks.map(p => p.own).lastIndexOf(false);
+  return give < 0 ? picks : [...picks.filter((_, i) => i !== give), added];
+}

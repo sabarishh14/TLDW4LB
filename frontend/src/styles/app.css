@@ -230,9 +230,9 @@
 @keyframes shine { 0% { left: -60%; } 40%, 100% { left: 130%; } }
 /* What the button's for, bobbing under it. */
 .play-hint { position: relative; display: block; margin: 0.95rem auto 0; padding: 0.45rem 0.95rem; border-radius: 999px; background: rgba(var(--accent-rgb), 0.12); border: 1px solid rgba(var(--accent-rgb), 0.35); color: var(--text); font-size: 0.85rem; font-weight: 600; }
-.play-hint span { display: block; animation: bob 1.8s ease-in-out infinite; }
+.play-hint span { display: block; animation: hint-bob 1.8s ease-in-out infinite; }
 .play-hint::before { content: ''; position: absolute; top: -6px; left: 50%; width: 10px; height: 10px; margin-left: -5px; background: inherit; border: inherit; border-right: 0; border-bottom: 0; transform: rotate(45deg); }
-@keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+@keyframes hint-bob { 50% { transform: translateY(-2px); } }
 /* Scrolled past it: the story waits at the foot of the screen, above a message if there is one. */
 .play-float { position: fixed; left: 0; right: 0; bottom: calc(22px + env(safe-area-inset-bottom)); z-index: 80; display: flex; justify-content: center; pointer-events: none; transition: bottom 0.25s ease; }
 .play-float.raised { bottom: calc(96px + env(safe-area-inset-bottom)); }
@@ -948,6 +948,21 @@ body.intro-cover .topbar, body.intro-cover .page, body.intro-cover .footer, body
 .bracket img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .bracket .up { transform: translateY(-5px) scale(1.12); box-shadow: 0 0 0 2px #fff; }
 .bracket .out { opacity: 0.22; transform: scale(0.82); }
+.bracket .free { background: none; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.45); }
+/* Who's in, when more films share the last rating than there's room for */
+.entry p { flex: none; min-height: 1.5em; font-size: 0.9rem; }
+.entry-films { display: grid; grid-template-columns: repeat(5, 1fr); align-content: start; gap: 9px; width: 100%; min-height: 150px; padding: 5px 5px 24px; -webkit-mask: linear-gradient(#000 calc(100% - 24px), transparent); mask: linear-gradient(#000 calc(100% - 24px), transparent); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; pointer-events: auto; touch-action: pan-y; }
+.entry-films::-webkit-scrollbar { display: none; }
+.entry-films button { position: relative; aspect-ratio: 2 / 3; border-radius: 10px; color: #fff; }
+.entry-films img, .entry-films .no-poster { display: block; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; opacity: 0.5; transition: opacity 0.2s; }
+.entry-films .no-poster { display: grid; padding: 0.4rem; overflow: hidden; font-size: 0.7rem; line-height: 1.2; }
+.entry-films .in img, .entry-films .in .no-poster { opacity: 1; }
+.entry-films .in { box-shadow: 0 0 0 3px #f7d56b; }
+.entry-films i { position: absolute; top: 5px; right: 5px; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, 0.8); background: rgba(0, 0, 0, 0.45); color: #1b1608; }
+.entry-films .in i { border-color: #f7d56b; background: #f7d56b; }
+.slide .entry-go { flex: none; margin-top: 0.3rem; padding: 0.75rem 2.4rem; background: #fff; color: #111; }
+.entry-go:disabled { opacity: 0.45; }
+.entry .skip { margin-top: -0.4rem; }
 .slide .skip button { padding: 0.55rem 1.2rem; color: #fff; font-size: 0.9rem; font-weight: 700; opacity: 0.8; }
 .winner { perspective: 1000px; }
 .winner .kicker { color: #f7d56b; opacity: 1; }

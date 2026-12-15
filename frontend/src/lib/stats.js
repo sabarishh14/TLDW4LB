@@ -283,6 +283,8 @@ export function computeStats(entries, films, year = 'all', today = new Date(), c
     || times[b.film_key] - times[a.film_key] || (trips[b.film_key] || 0) - (trips[a.film_key] || 0));
   const inIt = ranked.filter(m => year === 'all' || kinds[m.film_key] === 'new');
   const contenders = inIt.slice(0, [8, 4, 2].find(n => inIt.length >= n) || 0);
+  // Rated the same as the last one in, and left out only for room: theirs to swap in (FaceOff).
+  const tied_out = inIt.slice(contenders.length).filter(m => m.rating === contenders[contenders.length - 1]?.rating);
   // What you went back to, with how often you watched it that year.
   const again = reel.filter(m => m.kind === 'again')
     .map(m => ({ ...m, times: times[m.film_key] }))
@@ -313,7 +315,7 @@ export function computeStats(entries, films, year = 'all', today = new Date(), c
       rewatches: logs.filter(e => e.rewatch).length,
       matched: uniqueKeys.filter(k => films[k]).length,
       kinds: year === 'all' ? null : { new: howMany('new'), old: howMany('old'), again: howMany('again') },
-      reel, contenders, again,
+      reel, contenders, tied_out, again,
     },
   };
 }

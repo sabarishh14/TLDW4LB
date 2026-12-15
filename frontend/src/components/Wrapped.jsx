@@ -205,7 +205,7 @@ function buildSlides(d, year, book) {
   if (!enough(released) && !enough(older) && enough(top)) slides.push(topSlide('favourites', `Your top ${top.films.length}`, 'The ones you loved most', top, picked));
   if (w.contenders.length) {
     slides.push({ id: 'faceoff', manual: true, render: ({ favourites, onPick, ...api }) => (
-      <FaceOff films={w.contenders} title={year === 'all' ? 'Favourite film' : `Film of ${year}`} pick={placesIn(w, favourites, year)[0]} onPick={places => onPick(places.map(m => m.film_key))} {...api} />
+      <FaceOff films={w.contenders} out={w.tied_out} title={year === 'all' ? 'Favourite film' : `Film of ${year}`} places={placesIn(w, favourites, year)} onPick={places => onPick(places.map(m => m.film_key))} {...api} />
     ) });
   }
   if (enough(older)) slides.push(topSlide('older', 'Old is gold', 'Your favourite first watches', older));

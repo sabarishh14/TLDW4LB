@@ -19,7 +19,7 @@ import requests
 
 from . import config, fixes
 
-API = "https://api.themoviedb.org/3"
+API = config.TMDB_API
 FOUND_DAYS = 30          # a film's facts are refreshed after this long
 MISSING_DAYS = 3         # a title TMDB didn't know is asked about again after this
 WORKERS = 10             # films of one request looked up at a time

@@ -12,6 +12,8 @@ APP_NAME = "TLDW for Letterboxd"
 WEBSITE_URL = os.environ.get("WEBSITE_URL", "").rstrip("/")
 # TMDB API key (v3) or read access token (v4). Secret: never in the code.
 TMDB_API_KEY = os.environ.get("TMDB_API_KEY", "").strip()
+# Where TMDB answers. Some internet providers cut off its usual address: https://api.tmdb.org/3 is TMDB's too.
+TMDB_API = (os.environ.get("TMDB_API") or "https://api.themoviedb.org/3").rstrip("/")
 # The databases: TMDB's answers (a cache), and what's kept for good (usage counts, shared fixes). They
 # live on the Space's own disk, which is quick but starts empty after a restart, so storage.py copies
 # them to BACKUP_DIR (the Space's persistent storage, a Storage Bucket mounted at /data) and back.

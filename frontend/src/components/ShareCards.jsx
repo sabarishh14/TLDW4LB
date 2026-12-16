@@ -3,7 +3,7 @@ import { CalendarDays, Clapperboard, Flame, Hourglass, Popcorn, Star, Ticket } f
 import { Face } from './StatsMore.jsx';
 import { Fit, Logo, Stars } from './ui.jsx';
 import { MONTHS_LONG, MONTHS_SHORT, peakIndex, plural, poster } from '../lib/format.js';
-import { withPicks } from '../lib/knockout.js';
+import { placesIn, yearTop } from '../lib/top.js';
 
 // The year on one picture, to post. Drawn at the size it's shared at (1080 pixels wide), and shown
 // smaller. A post (4:5) is the whole of it in a feed, on X or Instagram, with nothing to open: the top
@@ -21,11 +21,12 @@ function namesOf(films, room = 58) {
   return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
 }
 
-/** What the cards say. places: as for withPicks. */
-export function factsOf(d, year, places, username) {
+/** What the cards say. chosen: {favourites, tops, fresh}, as for yearTop. */
+export function factsOf(d, year, chosen, username) {
   const w = d.wrapped;
   const ofYear = w.top_released.films.length > 0;
-  const { films: top, also } = withPicks(ofYear ? w.top_released : w.top_all, places);
+  const { films: top, also, pool, own } = yearTop(w, year, chosen);
+  const picked = own !== null || placesIn(w, year, chosen).length > 0;
   const fifth = top[top.length - 1]?.rating;
   const all = year === 'all';
   const trips = d.theatre_stats.total_visits, fdfs = d.first_day.length;
@@ -55,8 +56,8 @@ export function factsOf(d, year, places, username) {
 
   return {
     year, all, user: username, top, also, fifth, numbers, extras: extras.slice(0, 4),
-    picked: places.length > 0,
-    one: all ? 'My favourite' : places.length ? `Film of ${year}` : `My #1 of ${year}`,
+    picked, pool, own,
+    one: all ? 'My favourite' : picked ? `Film of ${year}` : `My #1 of ${year}`,
     topTitle: ofYear && !all ? `My top ${top.length} of ${year}` : `My top ${top.length}`,
     reel: w.reel.filter(m => m.poster_path).slice(0, 15),
     host: location.host,
@@ -64,13 +65,14 @@ export function factsOf(d, year, places, username) {
 }
 
 /** A poster, or the film's name on a card when there's none. */
-function Pic({ film, size = 'w185', className = '' }) {
+export function Pic({ film, size = 'w185', className = '' }) {
   return film.poster_path
     ? <img className={`sc-pic ${className}`} src={poster(film.poster_path, size)} alt="" />
     : <span className={`sc-pic sc-none ${className}`}>{film.name}</span>;
 }
 
-function Head({ f }) {
+/** Whose it is, beside the name of the site. title: in place of the username, big; what: the line under it. */
+export function Head({ f, title, what = f.all ? 'My life in film' : `${f.year} in film` }) {
   return (
     <div className="sc-head">
       <div className="sc-brand">
@@ -81,14 +83,14 @@ function Head({ f }) {
         </div>
       </div>
       <div className="sc-who">
-        {f.user && <b>@{f.user}</b>}
-        <span>{f.all ? 'My life in film' : `${f.year} in film`}</span>
+        {title ? <b className="sc-when">{title}</b> : f.user && <b>@{f.user}</b>}
+        <span>{what}</span>
       </div>
     </div>
   );
 }
 
-function Numbers({ f }) {
+export function Numbers({ f }) {
   return (
     <div className="sc-nums">
       {f.numbers.map(([value, label, Icon, tint]) => {
@@ -114,10 +116,10 @@ function Also({ f, room }) {
   return <div className="sc-also">Also <Stars rating={f.fifth} className="sc-stars" />: {namesOf(f.also, room)}</div>;
 }
 
-const Foot = ({ f }) => <div className="sc-foot"><span>Too long? Did watch.</span><b>{f.host}</b></div>;
+export const Foot = ({ f }) => <div className="sc-foot"><span>Too long? Did watch.</span><b>{f.host}</b></div>;
 
 /** The first poster, big and blurred, behind it all. */
-function Glow({ f }) {
+export function Glow({ f }) {
   const film = f.top[0] || f.reel[0];
   return (
     <>
@@ -179,7 +181,7 @@ function Extra({ x }) {
       {x.film && <Pic film={x.film} />}
       <div>
         <span>{x.kicker}</span>
-        <Fit max={36} lines={2}>{x.value}</Fit>
+        <Fit max={36} min={20} lines={2}>{x.value}</Fit>
         <small>{x.note}</small>
       </div>
     </div>

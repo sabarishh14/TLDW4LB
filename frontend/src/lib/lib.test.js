@@ -7,6 +7,8 @@ import { parseCsv } from './csv.js';
 import { readExport, readList, isTheatreTag, usernameOf, ExportError } from './letterboxdExport.js';
 import { byTitle, dropGone, filmKeyOf, listYear, listsToAsk, looksTheatre, theatreFromLists, isFirstDay, isNewIn, isSeries, isTheatre, mergeWatches, oneFilmEach, outdatedFilms, theatreUnknown, titleMatched, unmatchedFilms, wasShowing } from './diary.js';
 import { flipPlan } from './flipbook.js';
+import { diaryFit, monthStats, monthToShow, monthsIn, shared } from './month.js';
+import { placesIn, topOf, yearTop } from './top.js';
 import { entryOf, forTheTop, nextPair, ordersLeft, placeOf, tapped, withPicks } from './knockout.js';
 import { computeStats } from './stats.js';
 import { FILTERS, RATINGS, SORTS, applyFilter, choicesFor, contextOf, datesText, listsFilms, textOf, withDates } from './filters.js';
@@ -669,4 +671,89 @@ test('face-off: films level with the last one in are never dropped without askin
   // Nobody level and left out: nothing to ask.
   assert.deepEqual(computeStats(entries.slice(0, 5), films, '2026', new Date(2026, 11, 8)).wrapped.tied_out, []);
   assert.deepEqual(computeStats([], {}, '2026', new Date(2026, 11, 8)).wrapped.tied_out, []);
+});
+
+test('month: which to open on, the film of the month, and every watch by the day', () => {
+  const at = (title, date, rating, more = {}) => ({ id: `${title}@${date}`, filmKey: title, title, year: '2026', date, rating, liked: false, rewatch: false, tags: [], ...more });
+  const film = (id, more = {}) => ({ tmdb_id: id, release_year: 2026, release_date: '2026-01-01', runtime: 100, language: 'ta', directors: [], cast: [], composers: [], ...more });
+  const months = ['2025-12', '2026-11', '2026-12'];
+  assert.equal(monthToShow(months, '2026', new Date(2026, 11, 2)), '2026-11');          // the first week: the month just over
+  assert.equal(monthToShow(months, '2026', new Date(2026, 11, 20)), '2026-12');
+  assert.equal(monthToShow(months, '2025', new Date(2026, 11, 20)), '2025-12');
+  assert.equal(monthToShow(months, 'all', new Date(2027, 0, 1)), '2026-12');
+  assert.equal(monthToShow(['2026-12'], '2026', new Date(2026, 11, 1)), '2026-12');       // nothing before it
+  assert.equal(monthToShow([], 'all'), null);
+
+  const entries = [at('Old one', '2026-11-20', 4), at('A', '2026-12-01', 4), at('B', '2026-12-02', 5), at('C', '2026-12-02', 4, { tags: ['theatre'] }), at('D', '2026-12-05', 3),
+    at('E', '2026-12-06', null), at('Old one', '2026-12-07', 4), at('F', '2026-12-09', 2), at('B', '2026-12-10', 5), at('Next', '2027-01-01', 5)];
+  const films = Object.fromEntries(['Old one', 'A', 'B', 'C', 'D', 'E', 'F', 'Next'].map((t, i) => [t, film(i + 1)]));
+  assert.deepEqual(monthsIn(entries), ['2026-11', '2026-12', '2027-01']);
+  const of = (more) => monthStats(entries, films, '2026-12', { today: new Date(2026, 11, 20), ...more });
+  const m = of();
+  assert.deepEqual([m.name, m.year, m.films, m.trips, m.again], ['December', '2026', 7, 1, 2]);
+  assert.deepEqual(m.top.map(f => f.name), ['B']);                                        // seven films: no top five
+  assert.deepEqual(m.pool.map(f => f.name), ['B', 'C', 'A', 'Old one', 'D', 'F', 'E']);               // level at 4: the one seen in a theatre
+  assert.deepEqual(m.diary.map(w => `${w.day} ${w.name}`), ['1 A', '2 B', '2 C', '5 D', '6 E', '7 Old one', '9 F', '10 B']);   // B both times
+  assert.deepEqual(m.diary.filter(w => w.again).map(w => w.day), [7, 10]);               // seen the month before, and earlier in it
+  assert.deepEqual(m.diary.filter(w => w.theatre).map(w => w.name), ['C']);
+  assert.equal(m.diary[4].rating, null);
+  // Its stars are this month's, the same as in the diary; only one not rated this time has its best from before.
+  const less = entries.map(e => (e.id === 'Old one@2026-11-20' ? { ...e, rating: 5 } : e)), stars = (list) => monthStats(list, films, '2026-12').pool.find(f => f.name === 'Old one').rating;
+  assert.equal(stars(less), 4);
+  assert.equal(stars(less.map(e => (e.id === 'Old one@2026-12-07' ? { ...e, rating: null } : e))), 5);
+  // The film of the year, seen this month, is the film of the month; seen another month, it only settles ties.
+  assert.deepEqual(of({ favourites: { 2026: ['A', 'B', 'C'] } }).pool.map(f => f.name).slice(0, 3), ['A', 'B', 'C']);
+  assert.deepEqual(of({ favourites: { 2026: ['Elsewhere', 'A', 'C'] } }).pool.map(f => f.name).slice(0, 3), ['B', 'A', 'C']);
+  // None rated: no film of the month, and still every watch.
+  const plain = monthStats(entries.map(e => ({ ...e, rating: null })), films, '2026-12');
+  assert.deepEqual([plain.top.length, plain.diary.length], [0, 8]);
+});
+
+test('top five by hand: their order, without rewatches, and back to ours', () => {
+  const film = (film_key, rating, again = false) => ({ film_key, rating, again });
+  const pool = [film('a', 5), film('b', 5, true), film('c', 4.5), film('d', 4), film('e', 4, true), film('f', 3), film('g', 3), film('h', null)];
+  const top = (how) => topOf(pool, how).map(m => m.film_key).join('');
+  assert.equal(top({}), 'abcde');
+  assert.equal(top({ most: 1 }), 'a');
+  assert.equal(top({ fresh: true }), 'acdfg');
+  assert.equal(top({ own: ['d', 'b', 'a'] }), 'dba');                                    // a 4 over two 5s, and only three
+  assert.equal(top({ own: ['h', 'a'] }), 'ha');                                          // one never rated, if they put it there
+  assert.equal(top({ own: ['d', 'b', 'a'], fresh: true }), 'dac');                       // the rewatch gives its place to the next best
+  assert.equal(top({ own: ['gone', 'f'] }), 'fa');
+  assert.equal(topOf(pool.filter(m => m.again), { fresh: true }).length, 2);              // nothing but rewatches: they stay
+
+  const year = (kind) => { const ranked = pool.map(m => ({ ...m, kind: m.again ? 'again' : kind })); return { ranked, reel: ranked, top_released: { films: ranked.filter(m => m.kind === 'new') } }; };
+  const of = (w, how) => { const t = yearTop(w, '2026', how); return [t.films, t.also].map(l => l.map(m => m.film_key).join('')).join('|'); };
+  // Its own films only, as the face-off left them; by hand since, exactly those, and the story's face-off has the same winner.
+  assert.equal(of(year('new'), {}), 'acdfg|');
+  assert.equal(of(year('new'), { favourites: { 2026: ['d', 'a'] } }), 'dacfg|');
+  assert.equal(of(year('new'), { favourites: { 2026: ['d', 'a'] }, tops: { 2026: ['f', 'd'] } }), 'fd|');
+  assert.equal(placesIn(year('new'), '2026', { favourites: { 2026: ['d', 'a'] }, tops: { 2026: ['f', 'd'] } })[0].film_key, 'f');
+  assert.equal(of(year('new'), { favourites: { 2026: ['d', 'a'] }, tops: { 2026: undefined } }), 'dacfg|');
+  // None of its own: every film watched, and the rewatches out if they like.
+  assert.equal(of(year('old'), {}), 'abcde|');
+  assert.equal(of(year('old'), { fresh: true }), 'acdfg|');
+});
+
+test('month: the top five by hand, and the film of the year by hand', () => {
+  const at = (title, date, rating) => ({ id: `${title}@${date}`, filmKey: title, title, year: '2026', date, rating, liked: false, rewatch: false, tags: [] });
+  const entries = [at('Old', '2026-11-20', 5), ...['A', 'B', 'C', 'D', 'E', 'F', 'G'].map((t, i) => at(t, `2026-12-0${i + 1}`, i < 2 ? 5 : 4)), at('Old', '2026-12-08', 5), at('A', '2026-12-09', 5)];
+  const of = (how) => monthStats(entries, {}, '2026-12', { today: new Date(2026, 11, 20), ...how }).top.map(f => f.name).join('');
+  assert.equal(of({}), 'ABOldCD');
+  assert.equal(of({ fresh: true }), 'ABCDE');                                             // A was new this month, and seen again in it
+  assert.equal(of({ tops: { '2026-12': ['C', 'B', 'A'] } }), 'CBA');
+  assert.equal(of({ tops: { '2026-11': ['Old'] } }), 'ABOldCD');
+  assert.equal(of({ favourites: { 2026: ['A'] }, tops: { 2026: ['D', 'A'] } }), 'DABOldC');   // put first on the year's picture
+});
+
+test('month: the diary always fits under the film of the month', () => {
+  const sizes = [300, 270, 240, 210, 180, 150], taken = 84;
+  for (const height of [1170, 868]) for (let n = 2; n <= 70; n++) {
+    const { best, diary: { across, row, gap } } = shared(n, height, sizes, taken), rows = Math.ceil(n / across);
+    assert.ok(row >= 24 && best * 1.5 + taken + rows * row + (rows - 1) * gap <= height, `${n} in ${height}: ${best}, ${across} of ${row}`);
+  }
+  assert.equal(shared(8, 1170, sizes, taken).best, 300);
+  assert.equal(shared(12, 868, sizes, taken).diary.across, 2);                             // smaller on top, for wider titles
+  assert.equal(shared(50, 868, sizes, taken).best, 150);
+  assert.equal(diaryFit(3, 900).across, 1);
 });

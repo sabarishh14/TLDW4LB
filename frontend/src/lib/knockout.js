@@ -34,14 +34,10 @@ export const forTheTop = (left, pair) => left.every(o => pair.includes(o[0]));
 /** A film's place, 1 to 5, if it's settled. */
 export const placeOf = (left, film) => (left.every(o => o.indexOf(film) === left[0].indexOf(film)) ? left[0].indexOf(film) + 1 : null);
 
-/**
- * A top five as the face-off left it: its films in their order, and any other where its rating puts it.
- *   list      {films, also}: the top five by rating, and the ones level with the fifth
- *   places    the face-off's films in order, the winner first (none if it wasn't played)
- * also: the films rated as the fifth that don't fit.
- */
-export function withPicks(list, places) {
-  const all = new Map([...places, ...list.films, ...list.also].map(m => [m.film_key, m]));     // a film in both has its details from the list
+/** Films, best first, with the ones the face-off put in order (places, the winner first) as it left them,
+ *  and any other where its rating puts it. */
+export function inOrder(films, places) {
+  const all = new Map([...places, ...films].map(m => [m.film_key, m]));     // a film in both has its details from the list
   const pool = places.map(m => all.get(m.film_key));
   for (const m of all.values()) {
     if (pool.includes(m)) continue;
@@ -49,8 +45,28 @@ export function withPicks(list, places) {
     const under = pool.reduce((at, x, i) => ((x.rating || 0) >= (m.rating || 0) ? i : at), places.length ? 0 : -1);
     pool.splice(under + 1, 0, m);
   }
+  return pool;
+}
+
+/**
+ * A top five as the face-off left it.
+ *   list      {films, also}: the top five by rating, and the ones level with the fifth
+ *   places    the face-off's films in order, the winner first (none if it wasn't played)
+ * also: the films rated as the fifth that don't fit.
+ */
+export function withPicks(list, places) {
+  const pool = inOrder([...list.films, ...list.also], places);
   const films = pool.slice(0, 5), fifth = films[films.length - 1]?.rating;
   return { films, also: films.length === 5 ? pool.slice(5).filter(m => m.rating && m.rating === fifth) : [] };
+}
+
+/** The films a year's face-off put in order, the winner first (their keys), or the order they gave its top
+ *  five by hand since (tops). Only the winner of one from
+ *  before it kept to the top five: early ones kept just that, and in the later ones of eight, films met
+ *  others rated higher, so the rest of their order says little. */
+export function keptFor(favourites, year, tops) {
+  const kept = [].concat(tops?.[year] || favourites?.[year] || []);
+  return kept.length > 5 ? kept.slice(0, 1) : kept;
 }
 
 /**

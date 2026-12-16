@@ -7,6 +7,7 @@ Too long. Did watch. Your Letterboxd diary, turned into stats and a year-in-film
 - **Theatre trips.** A watch with the tag "theatre", "cinema" or the like counts as a theatre trip. The feed has no tags, so watches from it can be marked by hand.
 - **More than a count.** The actors, directors and composers you keep coming back to, films seen the day they came out (by your country's release dates), last year alongside, milestones, a calendar, countries and decades.
 - **Your year, TLDW.** A full-screen story for any year, ending in a card you can save as an image.
+- **Your month, to post.** Any month on one picture, as an Instagram story or a post: the film of the month, your top five, and every watch, day by day, with its stars. The pencil changes the top five, here and on the year's: drag them into your order, swap one in, or leave out the rewatches.
 - **Three looks.** Letterboxd's own colours, Midnight (dark) and Matinee (light).
 
 No sign-up. Your diary stays in your browser (IndexedDB). Only usernames and film titles reach the server, to read the feed and look films up on TMDB.

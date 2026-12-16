@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { MONTHS_LONG, MONTHS_SHORT, dayLabel, isoDay, plural, poster } from '../lib/format.js';
+import { MONTHS_LONG, MONTHS_SHORT, dayLabel, isoDay, plural, poster, nth } from '../lib/format.js';
 
 // The stats page's own sections, on top of DailyTrack's. Whatever shows a count opens Films on it.
 
@@ -157,8 +157,6 @@ export function Calendar({ year, films, watches, byDate, theatreDays, today, onO
     </>
   );
 }
-
-const nth = (n) => `${n.toLocaleString('en-IN')}${{ one: 'st', two: 'nd', few: 'rd', other: 'th' }[new Intl.PluralRules('en', { type: 'ordinal' }).select(n)]}`;
 
 /** Your 100th film, and how far off the next mark is. */
 export function Milestones({ list, next, year, onOpen }) {

@@ -4,6 +4,7 @@ import { useStore } from './store.jsx';
 import { computeStats } from './lib/stats.js';
 import { isSeries, listsToAsk, oneFilmEach, theatreFromLists, theatreUnknown } from './lib/diary.js';
 import { homeCountry } from './lib/region.js';
+import { monthToShow, monthsIn } from './lib/month.js';
 import { lockScroll } from './lib/scrollLock.js';
 import { Busy, Footer, Toast, TopBar } from './components/Chrome.jsx';
 import Start from './components/Start.jsx';
@@ -18,6 +19,8 @@ import ListAsk from './components/ListAsk.jsx';
 // needed once Play is tapped: it comes separately, fetched in the background once the stats show.
 const loadWrapped = () => import('./components/Wrapped.jsx');
 const Wrapped = lazy(loadWrapped);
+const loadMonth = () => import('./components/MonthShare.jsx');
+const MonthShare = lazy(loadMonth);
 
 const COUNTRY = homeCountry();
 
@@ -37,6 +40,7 @@ export default function App() {
   const [openFilm, setOpenFilm] = useState(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [playing, setPlaying] = useState(false);
+  const [sharedMonth, setSharedMonth] = useState(null);       // '2026-12', while its picture's open
   // The opening: once a visit (a reload doesn't count), not for those who'd rather nothing moved.
   const [intro, setIntro] = useState(() => {
     try { return !sessionStorage.getItem('tldw-intro') && !window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; }
@@ -53,6 +57,7 @@ export default function App() {
 
   const years = useMemo(() => [...new Set(entries.map(e => Number(e.date.slice(0, 4))))].sort((a, b) => b - a), [entries]);
   const shownYear = year && (year === 'all' || years.includes(Number(year))) ? year : years.length ? String(years[0]) : 'all';
+  const month = useMemo(() => monthToShow(monthsIn(entries), shownYear), [entries, shownYear]);
   const latest = useMemo(() => ({ year: years.length ? String(years[0]) : 'all' }), [years]);
   const stats = useMemo(() => computeStats(entries, films, shownYear, new Date(), COUNTRY), [entries, films, shownYear]);
   // Films with no TMDB facts: not found, or not looked up yet (the server couldn't be reached).
@@ -66,7 +71,7 @@ export default function App() {
   // After an import: is one of its lists the films seen in theatres? Once it's done and nothing's open.
   // The lists ticked pick their watches on the theatre sheet, to check before they're saved.
   const askLists = useMemo(() => (lists ? listsToAsk(lists, entries, settings) : null), [lists, entries, settings]);
-  const listing = !!askLists && !busy && !intro && !asking && !openFilm && !settingsOpen && !playing;
+  const listing = !!askLists && !busy && !intro && !asking && !openFilm && !settingsOpen && !playing && !sharedMonth;
   useEffect(() => { if (lists && !busy && !askLists) seenLists(); }, [lists, busy, askLists, seenLists]);
   const doneLists = (names) => {
     updateSettings({ theatreLists: names, listsSeen: [...new Set([...(settings.listsSeen || []), ...lists.map(l => l.name)])] });
@@ -79,13 +84,16 @@ export default function App() {
     if (list.length) setAsking({ list, mark: from, suggest: { ids: suggest, title: 'Picked from your list' } });
   };
   useEffect(() => {
-    if (!fresh.length || intro || asking || listing || openFilm || settingsOpen || playing) return;
+    if (!fresh.length || intro || asking || listing || openFilm || settingsOpen || playing || sharedMonth) return;
     const ids = new Set(fresh), list = unknown.filter(e => ids.has(e.id));
     seenFresh();
     if (list.length) setAsking({ list });
-  }, [fresh, intro, asking, listing, openFilm, settingsOpen, playing, unknown, seenFresh]);
+  }, [fresh, intro, asking, listing, openFilm, settingsOpen, playing, sharedMonth, unknown, seenFresh]);
   // The story's button stands out till the story's been played once.
   const playStory = () => { setPlaying(true); if (!settings.storyPlayed) updateSettings({ storyPlayed: true }); };
+  // The face-off's word on a year's top five, or what was changed by hand on a picture: the later one.
+  const keepFavourites = (keys) => updateSettings({ favourites: { ...settings.favourites, [shownYear]: keys }, tops: { ...settings.tops, [shownYear]: undefined } });
+  const keepTop = (period, { own, fresh: without }) => updateSettings({ tops: { ...settings.tops, [period]: own || undefined }, freshTops: without });
   const inYear = (e) => shownYear === 'all' || e.date.startsWith(shownYear);
   const markVisits = () => setAsking(shownYear === 'all' ? { list: entries.slice(-60), mark: 'Your latest watches' }
     : { list: entries.filter(inYear), mark: `Your ${shownYear} watches` });
@@ -95,7 +103,7 @@ export default function App() {
   useEffect(() => {
     if (!hasData) return undefined;
     const idle = window.requestIdleCallback || ((go) => setTimeout(go, 1500));
-    const id = idle(() => { loadWrapped().catch(() => {}); }, { timeout: 4000 });
+    const id = idle(() => { loadWrapped().catch(() => {}); loadMonth().catch(() => {}); }, { timeout: 4000 });
     return () => (window.cancelIdleCallback || clearTimeout)(id);
   }, [hasData]);
 
@@ -119,7 +127,8 @@ export default function App() {
             </motion.div>
           ) : (
             <motion.div key="stats" {...pageMotion}>
-              <StatsPage stats={stats} year={shownYear} country={COUNTRY} years={years} setYear={setYear} onPlay={playStory} firstStory={!settings.storyPlayed} calm={intro || listing || !!asking || !!openFilm || settingsOpen || playing}
+              <StatsPage stats={stats} year={shownYear} country={COUNTRY} years={years} setYear={setYear} onPlay={playStory} firstStory={!settings.storyPlayed} calm={intro || listing || !!asking || !!openFilm || settingsOpen || playing || !!sharedMonth}
+                month={month} onMonth={setSharedMonth}
                 onOpen={setOpenFilm} onFilter={showFilms} unmatched={busy ? [] : unmatched} onRetry={retryUnmatched} hasFeedOnly={hasFeedOnly} noUsername={!settings.username}
                 syncing={busy?.quiet ? busy : null} toMark={unknown.filter(inYear).length} onMark={markVisits} />
             </motion.div>
@@ -144,7 +153,15 @@ export default function App() {
         {playing && (
           <Suspense key="wrapped" fallback={null}>
             <Wrapped stats={stats} year={shownYear} theme={settings.theme} username={settings.username}
-              favourites={settings.favourites} onPick={keys => updateSettings({ favourites: { ...settings.favourites, [shownYear]: keys } })} onClose={() => setPlaying(false)} />
+              favourites={settings.favourites} tops={settings.tops} fresh={settings.freshTops} onPick={keepFavourites} onTop={keepTop} onClose={() => setPlaying(false)} />
+          </Suspense>
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {sharedMonth && (
+          <Suspense key="month" fallback={null}>
+            <MonthShare start={sharedMonth} entries={entries} films={films} country={COUNTRY} favourites={settings.favourites} tops={settings.tops} fresh={settings.freshTops} onTop={keepTop}
+              username={settings.username} theme={settings.theme} onClose={() => setSharedMonth(null)} />
           </Suspense>
         )}
       </AnimatePresence>

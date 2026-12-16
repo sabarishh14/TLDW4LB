@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, Copy, Download, Flame, Heart, Pause, Play, Repeat2, RotateCcw, Share2, X } from 'lucide-react';
+import { Copy, Download, Flame, Heart, Pause, Play, Repeat2, RotateCcw, Share2, X } from 'lucide-react';
 import { MiniWorld, loadWorld } from './CountryMap.jsx';
 import FaceOff from './FaceOff.jsx';
-import { PostCard, SIZES, StoryCard, factsOf } from './ShareCards.jsx';
+import { PostCard, StoryCard, factsOf } from './ShareCards.jsx';
+import SharePicture, { PASTE, SORRY, pop, rise, sharesFiles } from './SharePicture.jsx';
+import TopEdit from './TopEdit.jsx';
 import { withPicks } from '../lib/knockout.js';
-import { onPhone } from './Start.jsx';
+import { PALETTES } from '../lib/themes.js';
+import { placesIn, yearTop } from '../lib/top.js';
 import { Face } from './StatsMore.jsx';
 import StoryBook from './StoryBook.jsx';
 import { CountUp, Fit, Logo, Stars, Still, reducedMotion } from './ui.jsx';
@@ -14,7 +17,7 @@ import popcorn from '../assets/popcorn.png';
 import { MONTHS_LONG, MONTHS_SHORT, WEEKDAYS_LONG, dayLabel, languageLabel, peakIndex, plural, poster, releaseLabel } from '../lib/format.js';
 import { countryLabel } from '../lib/region.js';
 import { lockScroll } from '../lib/scrollLock.js';
-import { QUOTE_POST, canCopy, copy, download, drawn, share, xPost } from '../lib/share.js';
+import { canCopy, copy, download, drawn, share } from '../lib/share.js';
 
 // The story: the year's stats as full-screen slides (the app was Letterboxd Wrapped once). Each slide is
 // shown only when there's something to say; the last is the year on one picture to share. Most slides can
@@ -26,20 +29,6 @@ const SLIDE_MS = 6500;
 const STILLS = new Set(['count', 'firstlast', 'month', 'released', 'favourites', 'older', 'again', 'director', 'people', 'languages', 'dayone', 'habits', 'extremes']);
 const THIN_BOOK = 10;      // films
 const LIST_MS = 9000;      // a top five with a list to open: time to read it, and to tap
-const PALETTES = {
-  midnight: ['linear-gradient(160deg,#312e81,#6366f1 45%,#06b6d4)', 'linear-gradient(165deg,#4c1d95,#7c3aed 50%,#db2777)',
-       'linear-gradient(160deg,#0c4a6e,#0891b2 50%,#22d3ee)', 'linear-gradient(160deg,#7c2d12,#ea580c 50%,#f59e0b)',
-       'linear-gradient(170deg,#064e3b,#059669 55%,#84cc16)', 'linear-gradient(160deg,#1e1b4b,#4338ca 50%,#a855f7)',
-       'linear-gradient(160deg,#881337,#e11d48 50%,#fb923c)', 'linear-gradient(160deg,#0f172a,#1e40af 50%,#06b6d4)'],
-  lb: ['linear-gradient(160deg,#14181c,#2c3440 40%,#ff8000)', 'linear-gradient(165deg,#14181c,#0c3b1f 45%,#00e054)',
-       'linear-gradient(160deg,#14181c,#123a52 45%,#40bcf4)', 'linear-gradient(160deg,#1b2026,#5a2d00 50%,#ff8000)',
-       'linear-gradient(170deg,#14181c,#00592a 50%,#00e054)', 'linear-gradient(160deg,#14181c,#0e4d6e 50%,#40bcf4)',
-       'linear-gradient(160deg,#2c3440,#a34f00 55%,#f07800)', 'linear-gradient(160deg,#14181c,#2c3440 50%,#445566)'],
-};
-
-const rise = (delay = 0) => ({ initial: { opacity: 0, y: 30 }, animate: { opacity: 1, y: 0 }, transition: { delay, duration: 0.6, ease: [0.22, 1, 0.36, 1] } });
-const pop = (delay = 0) => ({ initial: { opacity: 0, scale: 0.6 }, animate: { opacity: 1, scale: 1 }, transition: { delay, type: 'spring', stiffness: 220, damping: 16 } });
-
 function Img({ path, size = 'w342' }) {
   return path ? <img src={poster(path, size)} alt="" /> : <span className="ph" />;
 }
@@ -97,17 +86,6 @@ function Kinds({ kinds }) {
   );
 }
 
-/**
- * How the face-off ended, the winner first. None if the winner isn't one of those films any more. Only
- * the winner of one from before it kept to the top five: early ones kept just that, and in the later
- * ones of eight, films met others rated higher, so the rest of their order says little.
- */
-function placesIn(w, favourites, year) {
-  const kept = [].concat(favourites?.[year] || []);
-  const places = (kept.length > 5 ? kept.slice(0, 1) : kept).map(key => w.reel.find(m => m.film_key === key && (!m.kind || m.kind === 'new')));
-  return places[0] ? places.filter(Boolean) : [];
-}
-
 /** "That's 12 more than by this time last year." */
 function comparison({ now, then, before, soFar }) {
   const gap = now.films - then.films, last = soFar ? 'by this time last year' : `in ${before}`;
@@ -115,15 +93,17 @@ function comparison({ now, then, before, soFar }) {
 }
 
 /**
- * Five films, best first, one row each, then any others rated the same as the fifth. With picked: in
- * the order the face-off left them (once it's been played), the winner first.
+ * Five films, best first, one row each, then any others rated the same as the fifth. With theirs: as the
+ * face-off left them, or they did by hand, the winner first.
+ *   kicker    (how many) => what's over the title
+ *   theirs    ({favourites, tops, fresh}) => {films, also}
  */
-function topSlide(id, kicker, title, list, picked) {
-  return { id, ms: list.also.length ? LIST_MS : SLIDE_MS, render: ({ onMore, favourites }) => {
-    const { films, also } = picked ? withPicks(list, picked(favourites)) : list;
+function topSlide(id, kicker, title, list, theirs) {
+  return { id, ms: list.also.length ? LIST_MS : SLIDE_MS, render: ({ onMore, favourites, tops, fresh }) => {
+    const { films, also } = theirs ? theirs({ favourites, tops, fresh }) : list;
     return (
       <>
-        <motion.div className="kicker" {...rise(0.1)}>{kicker}</motion.div>
+        <motion.div className="kicker" {...rise(0.1)}>{kicker(films.length)}</motion.div>
         <motion.h2 {...rise(0.25)}>{title}</motion.h2>
         {films.map((m, i) => (
           <motion.div key={m.film_key} className="rank" initial={{ opacity: 0, x: 60 }} animate={{ opacity: 1, x: 0 }}
@@ -205,16 +185,16 @@ function buildSlides(d, year, book) {
   // With too few rated for either top five, or for all time, there's one for everything.
   const enough = (list) => list.films.length >= 3;
   const { top_released: released, top_older: older, top_all: top } = w;
-  // The face-off's films are among them: once it's been played, its order is theirs.
-  const picked = (favourites) => placesIn(w, favourites, year);
-  if (enough(released)) slides.push(topSlide('released', `Top ${released.films.length} of ${year}`, 'Your favourite new releases', released, picked));
-  if (!enough(released) && !enough(older) && enough(top)) slides.push(topSlide('favourites', `Your top ${top.films.length}`, 'The ones you loved most', top, picked));
+  // The last slide's top five is the same one: of the year's own films, or of them all when it has none.
+  const same = (chosen) => yearTop(w, year, chosen), all = (chosen) => withPicks(top, placesIn(w, year, chosen));
+  if (enough(released)) slides.push(topSlide('released', n => `Top ${n} of ${year}`, 'Your favourite new releases', released, same));
+  if (!enough(released) && !enough(older) && enough(top)) slides.push(topSlide('favourites', n => `Your top ${n}`, 'The ones you loved most', top, released.films.length ? all : same));
   if (w.contenders.length) {
-    slides.push({ id: 'faceoff', manual: true, render: ({ favourites, onPick, ...api }) => (
-      <FaceOff films={w.contenders} level={w.tied_out} below={w.rated_below} title={year === 'all' ? 'Favourite film' : `Film of ${year}`} places={placesIn(w, favourites, year)} onPick={places => onPick(places.map(m => m.film_key))} {...api} />
+    slides.push({ id: 'faceoff', manual: true, render: ({ favourites, tops, onPick, ...api }) => (
+      <FaceOff films={w.contenders} level={w.tied_out} below={w.rated_below} title={year === 'all' ? 'Favourite film' : `Film of ${year}`} places={placesIn(w, year, { favourites, tops })} onPick={places => onPick(places.map(m => m.film_key))} {...api} />
     ) });
   }
-  if (enough(older)) slides.push(topSlide('older', 'Old is gold', 'Your favourite first watches', older));
+  if (enough(older)) slides.push(topSlide('older', () => 'Old is gold', 'Your favourite first watches', older));
 
   if (w.again.length) {
     slides.push({ id: 'again', render: () => (
@@ -395,139 +375,20 @@ function buildSlides(d, year, book) {
   return slides;
 }
 
-const PASTE = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform) ? '⌘V' : 'Ctrl+V';
-const SORRY = 'Couldn’t make the picture in this browser. A screenshot works too!';
-
-/** Where a phone can share a picture to an app. */
-const sharesFiles = () => {
-  try {
-    return onPhone && Boolean(navigator.canShare?.({ files: [new File([''], 'a.png', { type: 'image/png' })] }));
-  } catch {
-    return false;
-  }
-};
-
-/** X's logo, for its button. */
-const XLogo = () => (
-  <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" /></svg>
-);
-
-/** The size a picture is shown at to fit its box, and where. */
-function useFit(box, sizes) {
-  const [room, setRoom] = useState(null);
-  useLayoutEffect(() => {
-    const measure = () => setRoom({ w: box.current.clientWidth, h: box.current.clientHeight });
-    measure();
-    const watch = new ResizeObserver(measure);
-    watch.observe(box.current);
-    return () => watch.disconnect();
-  }, [box]);
-  return (format) => {
-    if (!room) return { opacity: 0 };
-    const { width, height } = sizes[format], scale = Math.min(room.w / width, room.h / height);
-    return { width, height, left: (room.w - width * scale) / 2, top: (room.h - height * scale) / 2, transform: `scale(${scale})`, borderRadius: 10 / scale };
-  };
-}
-
 /** The last slide: the year on one picture, as a post or a story, to share, save or post on X. */
-function Summary({ d, year, username, favourites: chosen, onReplay }) {
-  const facts = useMemo(() => factsOf(d, year, placesIn(d.wrapped, chosen, year), username), [d, year, chosen, username]);
-  const [format, setFormat] = useState('post');
-  const [note, setNote] = useState('');
-  const cards = { post: useRef(null), story: useRef(null) };
-  const pictures = useRef({});
-  const box = useRef(null);
-  const place = useFit(box, SIZES);
-  const phone = useMemo(sharesFiles, []);
-  const name = (f) => `tldw-${year}-${f}.png`;
-  // Drawn while it's looked at, so a tap shares at once: a phone only shares soon after the tap.
-  const pictureOf = useCallback((f) => {
-    pictures.current[f] ||= drawn(cards[f].current, SIZES[f]).catch((e) => { delete pictures.current[f]; throw e; });
-    return pictures.current[f];
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  useEffect(() => {
-    const later = setTimeout(() => pictureOf('post').then(() => pictureOf('story')).catch(() => {}), 1200);
-    return () => clearTimeout(later);
-  }, [pictureOf]);
-
+function Summary({ d, year, username, favourites, tops, fresh, onReplay, onEdit }) {
+  const facts = useMemo(() => factsOf(d, year, { favourites, tops, fresh }, username), [d, year, favourites, tops, fresh, username]);
   const [films, hours, trips] = [d.films_logged, Math.round(d.total_hours), d.theatre_stats.total_visits].map(n => n.toLocaleString('en-IN'));
   const one = facts.picked && facts.top[0];
   const text = `${facts.all ? 'My life in film' : `My ${year} in film`}: ${films} films, ${hours} hours${d.theatre_stats.total_visits ? `, ${trips} theatre trips` : ''}.`
     + `${one ? ` ${facts.all ? 'Favourite' : 'Film of the year'}: ${one.name}.` : ''}`;
-  const site = location.origin;
-
-  // X can't be handed a picture: it's copied (or saved), and says so over the picture before X opens,
-  // so the paste isn't missed. The post quotes the launch post, if there is one.
-  const [paste, setPaste] = useState(null);          // 'copied' | 'saved'
-  const openX = () => {
-    const tab = window.open(xPost(text, QUOTE_POST || site), '_blank');
-    if (tab) tab.opener = null;
-  };
-
-  const act = (how) => async () => {
-    setNote('');
-    try {
-      const picture = await pictureOf(format);
-      if (how === 'share') await share(picture, name(format), format === 'post' ? `${text} ${site}` : undefined);
-      else if (how === 'save') download(picture, name(format));
-      else if (how === 'copy') setNote(await copy(picture) ? `Copied. Paste it with ${PASTE}.` : SORRY);
-      else if (how === 'x') {
-        const copied = await copy(picture);
-        if (!copied) download(picture, name(format));
-        setPaste(copied ? 'copied' : 'saved');
-      }
-    } catch {
-      setNote(SORRY);
-    }
-  };
-  const pick = (f) => { setFormat(f); setNote(''); setPaste(null); };
-
   return (
-    <>
-      <motion.div className="sc-tabs" role="group" aria-label="Picture" {...rise(0.1)}>
-        <button aria-pressed={format === 'post'} onClick={() => pick('post')}>Post</button>
-        <button aria-pressed={format === 'story'} onClick={() => pick('story')}>Story</button>
-      </motion.div>
-      <motion.div ref={box} className="sc-box" {...pop(0.15)}>
-        {Object.keys(SIZES).map(f => (
-          <div key={f} className={`sc-frame${f === format ? '' : ' away'}${paste ? ' blurred' : ''}`} style={place(f)} aria-hidden={f !== format || Boolean(paste)}>
-            {f === 'post' ? <PostCard ref={cards.post} f={facts} /> : <StoryCard ref={cards.story} f={facts} byMonth={d.by_month} />}
-          </div>
-        ))}
-        <AnimatePresence>
-          {paste && (
-            <motion.div className="sc-paste" role="status" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.96 }}>
-              <span className="sc-paste-tick"><Check size={26} strokeWidth={3} /></span>
-              <b>{paste === 'copied' ? 'Picture copied' : 'Picture saved'}</b>
-              <p>{paste === 'copied' ? <>Open X and just paste it into your post: <kbd>{PASTE}</kbd></> : 'Open X and add it to your post from your downloads.'}</p>
-              <button className="btn" onClick={openX}><XLogo /> Open X</button>
-              <button className="sc-paste-back" onClick={() => setPaste(null)}>Back to the picture</button>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </motion.div>
-      <p className="sc-note" aria-live="polite">{note}</p>
-      <motion.div className="story-actions" {...rise(0.5)}>
-        {phone ? (
-          <>
-            <button className="btn" onClick={act('share')}><Share2 size={16} /> Share</button>
-            <button className="btn ghost" onClick={act('save')}><Download size={16} /> Save</button>
-          </>
-        ) : format === 'post' ? (
-          <>
-            <button className="btn" onClick={act('x')}><XLogo /> Post on X</button>
-            <button className="btn ghost" onClick={act('save')}><Download size={16} /> Save image</button>
-          </>
-        ) : (
-          <>
-            <button className="btn" onClick={act('save')}><Download size={16} /> Save image</button>
-            {canCopy() && <button className="btn ghost" onClick={act('copy')}><Copy size={16} /> Copy</button>}
-          </>
-        )}
-        <button className="btn ghost icon" onClick={onReplay} aria-label="Replay"><RotateCcw size={16} /></button>
-      </motion.div>
-    </>
+    <SharePicture name={`tldw-${year}`} text={text} facts={facts} onEdit={facts.pool.length > 1 ? () => onEdit(facts) : null} cards={[
+      ['post', ref => <PostCard ref={ref} f={facts} />],
+      ['story', ref => <StoryCard ref={ref} f={facts} byMonth={d.by_month} />],
+    ]}>
+      <button className="btn ghost icon" onClick={onReplay} aria-label="Replay"><RotateCcw size={16} /></button>
+    </SharePicture>
   );
 }
 
@@ -605,7 +466,8 @@ function SlideShare({ slide, props, background, year, username, onClose }) {
 /** Whether the 3D book can be shown: not on a browser without WebGL 2, or for someone who wants less motion. */
 const canShowBook = () => !reducedMotion() && typeof WebGL2RenderingContext !== 'undefined' && typeof createImageBitmap === 'function';
 
-export default function Wrapped({ stats, year, theme, username, favourites, onPick, onClose }) {
+/** tops, fresh: as in lib/top.js; onTop(year, {own, fresh}) keeps what they changed of the last slide's. */
+export default function Wrapped({ stats, year, theme, username, favourites, tops, fresh, onPick, onTop, onClose }) {
   const slides = useMemo(() => buildSlides(stats, year, stats.wrapped.reel.length > 0 && canShowBook()), [stats, year]);
   const palette = PALETTES[theme === 'lb' ? 'lb' : 'midnight'];
   const [index, setIndex] = useState(0);
@@ -613,12 +475,13 @@ export default function Wrapped({ stats, year, theme, username, favourites, onPi
   const [held, setHeld] = useState(false);           // with a finger: until it lets go
   const [more, setMore] = useState(null);
   const [sharing, setSharing] = useState(false);
+  const [editing, setEditing] = useState(null);      // what the last slide says, while its top five is changed
   const [own, setOwn] = useState(null);              // the time a manual slide asked for
   const [replays, setReplays] = useState(0);
   const slide = slides[index];
   const background = palette[index % palette.length];
   const slideMs = slide.manual ? own : slide.ms || SLIDE_MS;
-  const stopped = paused || held || Boolean(more) || sharing;
+  const stopped = paused || held || Boolean(more) || sharing || Boolean(editing);
   // Holding pauses; letting go after a hold doesn't also skip, like a story.
   const heldSince = useRef(0);
   const hold = { onPointerDown: () => { heldSince.current = Date.now(); setHeld(true); },
@@ -669,6 +532,7 @@ export default function Wrapped({ stats, year, theme, username, favourites, onPi
 
   useEffect(() => {
     const key = (e) => {
+      if (editing) return;
       if (more || sharing) {
         if (e.key === 'Escape') { setMore(null); setSharing(false); }
         return;
@@ -681,9 +545,10 @@ export default function Wrapped({ stats, year, theme, username, favourites, onPi
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [go, onClose, more, sharing]);
+  }, [go, onClose, more, sharing, editing]);
   useEffect(() => lockScroll(), []);
 
+  const given = { onReplay: replay, background, theme, username, favourites, tops, fresh, onPick };
   return (
     <motion.div className="wrapped" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
       <motion.div className="story" initial={{ scale: 0.9, y: 30 }} animate={{ scale: 1, y: 0 }} transition={{ type: 'spring', stiffness: 220, damping: 24 }}>
@@ -703,14 +568,18 @@ export default function Wrapped({ stats, year, theme, username, favourites, onPi
             could leave the old one showing on the new colour when taps came quickly. */}
         <AnimatePresence initial={false}>
           <motion.div key={key} className="slide" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, scale: 0.97, transition: { duration: 0.2 } }} transition={{ duration: 0.3 }}>
-            {slide.render({ onMore: setMore, onReplay: replay, background, theme, username, favourites, onPick,
+            {slide.render({ ...given, onMore: setMore, onEdit: setEditing,
               ...(slide.manual && { takeTap, stopped, progress, run, play: () => setPaused(false), onNext: () => go(1) }) })}
           </motion.div>
         </AnimatePresence>
         <AnimatePresence>{more && <MoreSheet films={more} onClose={() => setMore(null)} />}</AnimatePresence>
         <AnimatePresence>
           {sharing && <SlideShare slide={slide} background={background} year={year} username={username} onClose={() => setSharing(false)}
-            props={{ onMore: () => {}, onReplay: replay, background, theme, username, favourites, onPick }} />}
+            props={{ ...given, onMore: () => {} }} />}
+        </AnimatePresence>
+        <AnimatePresence>
+          {editing && <TopEdit key="edit" pool={editing.pool} topFor={(own, without) => yearTop(stats.wrapped, year, { favourites, tops: own && { [year]: own }, fresh: without }).films}
+            own={editing.own} fresh={fresh} crown={editing.all ? 'My favourite' : `Film of ${year}`} onDone={(made) => { setEditing(null); onTop(year, made); }} />}
         </AnimatePresence>
       </motion.div>
     </motion.div>

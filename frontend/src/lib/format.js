@@ -73,6 +73,10 @@ export function starsLabel(rating) {
   return '★'.repeat(Math.floor(halves / 2)) + (halves % 2 ? '½' : '');
 }
 
+/** 'st', 'nd', 'rd' or 'th', for after a number; and the two together, '23rd'. */
+export const ending = (n) => ({ one: 'st', two: 'nd', few: 'rd', other: 'th' }[new Intl.PluralRules('en', { type: 'ordinal' }).select(n)]);
+export const nth = (n) => `${n.toLocaleString('en-IN')}${ending(n)}`;
+
 export const plural = (n, one, many) => `${Number(n).toLocaleString('en-IN')} ${n === 1 ? one : many}`;
 
 /** Index of the largest positive value, or -1 when everything is zero. */

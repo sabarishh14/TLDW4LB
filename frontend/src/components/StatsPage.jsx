@@ -1,17 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Play, RefreshCw } from 'lucide-react';
+import { Instagram, Play, RefreshCw } from 'lucide-react';
 import { BarChart, DayChart, RatingChart, TheatreYears, WeekChart } from './Charts.jsx';
 import { Calendar, Compare, FilmDays, Milestones, People } from './StatsMore.jsx';
 import { Countries } from './CountryMap.jsx';
 import { Decades, Languages, Months } from './StatsTiles.jsx';
-import { CountUp, Poster, Reveal, Stars } from './ui.jsx';
+import { CountUp, Poster, Reveal, Stars, XLogo } from './ui.jsx';
 import { ConnectForm, ExportLink, ImportButton } from './Start.jsx';
 import Dunesday from './Dunesday.jsx';
 import { pollOn } from '../lib/poll.js';
 import { useStore } from '../store.jsx';
 import { plural, poster, releaseLabel } from '../lib/format.js';
+import { monthName } from '../lib/month.js';
 import { countryLabel } from '../lib/region.js';
 
 // DailyTrack's movie stats sections, in the same order, for one year or all time, with this app's own in between.
@@ -148,7 +149,7 @@ function Unmatched({ list, onRetry, onOpen }) {
 
 const KINDS = [['new', 'New', 'Films that came out that year, in theatres or online'], ['old', 'Old is gold', 'Older films you saw for the first time'], ['again', 'Rewatched', 'Films you had already seen before that year']];
 
-export default function StatsPage({ stats: d, year, country, years, setYear, onPlay, firstStory, calm, onOpen, onFilter, unmatched, onRetry, hasFeedOnly, noUsername, syncing, toMark, onMark }) {
+export default function StatsPage({ stats: d, year, country, years, setYear, onPlay, firstStory, calm, month, onMonth, onOpen, onFilter, unmatched, onRetry, hasFeedOnly, noUsername, syncing, toMark, onMark }) {
   // The story is the thing to see. Till it's been played once, its button pops as you land and says
   // what it's for, and once it's scrolled away a smaller one waits at the foot of the screen.
   const { notice } = useStore();
@@ -203,6 +204,12 @@ export default function StatsPage({ stats: d, year, country, years, setYear, onP
             transition={{ delay: calm ? 0 : 0.9, duration: 0.4 }}>
             <span>Tap to see {year === 'all' ? 'all your years' : `your ${year}`} as a story</span>
           </motion.button>
+        )}
+        {canPlay && month && (
+          <button className="month-btn" onClick={() => onMonth(month)}>
+            <i className="insta"><Instagram size={19} aria-hidden="true" /></i><i className="x"><XLogo /></i>
+            <span><b>Share your {monthName(month)}{year === 'all' && ` ${month.slice(0, 4)}`}</b><small>as a story or a post</small></span>
+          </button>
         )}
         {canPlay && createPortal(
           <AnimatePresence>

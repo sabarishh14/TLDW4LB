@@ -57,8 +57,8 @@ export function Stars({ rating, className = 'stars' }) {
   return <span className={className} aria-label={`${rating} stars`}>{'★'.repeat(full)}{rating % 1 ? '½' : ''}</span>;
 }
 
-/** Text as big as its box allows: a long name gets smaller instead of being cut off. */
-export function Fit({ children, max = 27, lines = 1 }) {
+/** Text as big as its box allows: a long name gets smaller instead of being cut off, down to min. */
+export function Fit({ children, max = 27, min = 11, lines = 1 }) {
   const box = useRef(null);
   useLayoutEffect(() => {
     const fit = () => {
@@ -69,13 +69,13 @@ export function Fit({ children, max = 27, lines = 1 }) {
         el.style.fontSize = `${size}px`;
         return el.scrollWidth > el.clientWidth || el.scrollHeight > lines * size * 1.1 + 2;
       };
-      while (tooBig() && size > 11) size -= 1;
+      while (tooBig() && size > min) size -= 1;
     };
     fit();
     document.fonts?.ready.then(fit);
     window.addEventListener('resize', fit);
     return () => window.removeEventListener('resize', fit);
-  }, [children, max, lines]);
+  }, [children, max, min, lines]);
   return <b ref={box} className="fit">{children}</b>;
 }
 
@@ -97,6 +97,11 @@ export function LetterboxdLogo() {
     </a>
   );
 }
+
+/** X's logo. */
+export const XLogo = ({ size = 15 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" /></svg>
+);
 
 /** The mark: three lines of a diary blended into one, the summary. Each line is one of the theme's
  *  colours, paling as they meet. (The tab icon, public/favicon.svg, is this mark in Letterboxd's colours.) */

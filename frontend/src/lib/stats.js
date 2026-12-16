@@ -1,5 +1,5 @@
 /**
- * Every stat for a year (or 'all'), worked out in the browser from the diary
+ * Every stat for a year ('2026'), a month of one ('2026-12', see month.js) or 'all', worked out in the browser from the diary
  * and the films TMDB matched. The same numbers, and the same shape, as
  * DailyTrack's /api/movies/stats, plus what the story needs (genres, first and
  * last film, five-stars) and more of its own: the people behind the films,
@@ -12,6 +12,7 @@ const yearOf = (iso) => Number(iso.slice(0, 4));
 
 /** (weeks, months) a period covers, for per-week / per-month averages. */
 function periodUnits(year, availableYears, today) {
+  if (String(year).includes('-')) return [52 / 12, 1];
   if (year === 'all') {
     if (!availableYears.length) return [52, 12];
     const months = Math.max(1, (today.getFullYear() - Math.min(...availableYears)) * 12 + today.getMonth() + 1);
@@ -60,7 +61,7 @@ const topCounts = (counts, n) => Object.entries(counts).sort((a, b) => b[1] - a[
   .map(([name, count]) => ({ name, count }));
 
 /** The best five, and the films that missed out with the same rating as the fifth. */
-const topFive = (ranked) => ({
+export const topFive = (ranked) => ({
   films: ranked.slice(0, 5),
   also: ranked.slice(5).filter(m => m.rating === ranked[4].rating),
 });
@@ -82,7 +83,8 @@ const YEAR_MARKS = [1, 25, 50, 100, 150, 200, 250, 300, 365, 400, 500, 600, 700,
 export function computeStats(entries, films, year = 'all', today = new Date(), country = null) {
   const filmOf = (e) => films[e.filmKey] || null;
   const available_years = [...new Set(entries.map(e => yearOf(e.date)))].sort((a, b) => b - a);
-  const logs = year === 'all' ? entries : entries.filter(e => yearOf(e.date) === Number(year));
+  const logs = year === 'all' ? entries : entries.filter(e => e.date.startsWith(String(year)));
+  const inYear = yearOf(String(year));                      // a month's year; not a number for 'all'
   const card = (e) => {
     const f = filmOf(e);
     return { film_key: e.filmKey, entry_id: e.id, tmdb_id: f?.tmdb_id || null, name: e.title,
@@ -117,7 +119,7 @@ export function computeStats(entries, films, year = 'all', today = new Date(), c
   const highest_rated = allRated.slice(0, 20);
   // A year's films by kind: its own, older ones seen for the first time, and ones seen before.
   const firstEver = firstWatches(entries), kinds = {};
-  if (year !== 'all') for (const key of uniqueKeys) kinds[key] = kindIn(Number(year), films[key], firstEver[key], country);
+  if (year !== 'all') for (const key of uniqueKeys) kinds[key] = kindIn(inYear, films[key], firstEver[key], country);
   const ofKind = (kind) => allRated.filter(m => kinds[m.film_key] === kind);
   const howMany = (kind) => uniqueKeys.filter(key => kinds[key] === kind).length;
   const highest_rated_by = { new: ofKind('new'), old: ofKind('old'), again: ofKind('again') };   // every one: the grid shows a few, then the rest
@@ -230,7 +232,7 @@ export function computeStats(entries, films, year = 'all', today = new Date(), c
 
   // This year against last year by the same day; a past year against the whole one before.
   let compare = null;
-  if (year !== 'all') {
+  if (Number(year)) {
     const before = Number(year) - 1, soFar = Number(year) === today.getFullYear();
     const until = `${before}${soFar ? isoDay(today).slice(4) : '-12-31'}`;
     const then = entries.filter(e => yearOf(e.date) === before && e.date <= until);
@@ -318,6 +320,8 @@ export function computeStats(entries, films, year = 'all', today = new Date(), c
       rewatches: logs.filter(e => e.rewatch).length,
       matched: uniqueKeys.filter(k => films[k]).length,
       kinds: year === 'all' ? null : { new: howMany('new'), old: howMany('old'), again: howMany('again') },
+      // Every film, the best first and the ones not rated last: what a top five can be changed to.
+      ranked: [...ranked.map(m => ({ ...m, kind: kinds[m.film_key] })), ...reel.filter(m => !m.rating)],
       reel, contenders, tied_out, rated_below, again,
     },
   };

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import JSZip from 'jszip';
 import { parseCsv } from './csv.js';
 import { readExport, readList, isTheatreTag, usernameOf, ExportError } from './letterboxdExport.js';
-import { byTitle, dropGone, filmKeyOf, listYear, listsToAsk, looksTheatre, theatreFromLists, isFirstDay, isNewIn, isSeries, isTheatre, mergeWatches, oneFilmEach, outdatedFilms, theatreUnknown, titleMatched, unmatchedFilms, wasShowing } from './diary.js';
+import { byTitle, dropGone, filmKeyOf, firstWatches, listYear, listsToAsk, looksTheatre, theatreFromLists, isFirstDay, isNewIn, isSeries, isTheatre, mergeWatches, oneFilmEach, outdatedFilms, theatreUnknown, titleMatched, unmatchedFilms, wasShowing } from './diary.js';
 import { flipPlan } from './flipbook.js';
 import { diaryFit, monthStats, monthToShow, monthsIn, shared } from './month.js';
 import { placesIn, topOf, yearTop } from './top.js';
@@ -585,6 +585,35 @@ test('feed: a log changed on Letterboxd moves here, one deleted there goes', () 
   // A feed that doesn't say when its logs were made (an older server), or an empty one, removes nothing.
   assert.equal(dropGone(m.entries, feed2.map(({ logged: _, ...w }) => w)).removed.length, 0);
   assert.equal(dropGone(m.entries, []).removed.length, 0);
+});
+
+test('a film seen twice in a day is two watches, in the feed and the export alike', () => {
+  const doom = (log, rating, rewatch, logged) => ({ title: 'Avengers: Doomsday', year: '2026', date: '2026-12-17', rating, rewatch, log, logged, tmdb_id: 1003596, tags: [] });
+  const first = doom('8', 3, false, '2026-12-17T15:00:00Z'), second = doom('9', 3.5, true, '2026-12-17T21:00:00Z');
+  const { entries, added } = mergeWatches([], [second, first], 'rss');                       // the feed: newest first
+  assert.equal(added, 2);
+  assert.deepEqual(entries.map(e => [e.rating, e.rewatch]), [[3, false], [3.5, true]]);      // the first watch first
+  assert.equal(mergeWatches(entries, [second, first], 'rss').added, 0);
+  assert.equal(firstWatches(entries)[entries[0].filmKey].rating, 3);
+  assert.equal(firstWatches([...entries].reverse())[entries[0].filmKey].rating, 3);
+  assert.equal(oneFilmEach(entries, { [entries[0].filmKey]: { tmdb_id: 1003596 } }).length, 2);
+  // Kept as one before: the first watch had taken the second's rewatch. The next sync puts both right.
+  const one = [{ ...mergeWatches([], [first], 'rss').entries[0], rewatch: true }];
+  assert.deepEqual(mergeWatches(one, [second, first], 'rss').entries.map(e => [e.rating, e.rewatch, e.log]), [[3, false, '8'], [3.5, true, '9']]);
+  // The export has both, without their logs: each kept once, and paired by its stars with the feed's.
+  const rows = [{ ...first, log: undefined, logged: undefined, tags: ['theatre'] }, { ...second, log: undefined, logged: undefined }];
+  const fromExport = mergeWatches([], rows, 'export');
+  assert.equal(fromExport.added, 2);
+  assert.equal(mergeWatches(fromExport.entries, rows, 'export').added, 0);
+  const synced = mergeWatches(fromExport.entries, [second, first], 'rss');
+  assert.equal(synced.added, 0);
+  assert.deepEqual(synced.entries.map(e => [e.rating, e.log, isTheatre(e)]), [[3, '8', true], [3.5, '9', false]]);
+  assert.deepEqual(mergeWatches(entries, [rows[1], rows[0]], 'export').entries.map(e => [e.rating, isTheatre(e)]), [[3, true], [3.5, false]]);
+  // One of the two deleted on Letterboxd: that one goes.
+  const before = { title: 'Heat', year: '1995', date: '2026-12-16', log: '7', logged: '2026-12-16T10:00:00Z', tags: [] };
+  const both = mergeWatches(entries, [before], 'rss').entries;
+  assert.deepEqual(dropGone(both, [first, before]).removed, [entries[1].id]);
+  assert.deepEqual(dropGone(both, [second, first, before]).removed, []);
 });
 
 const THEATRE_LIST = `Letterboxd list export v7

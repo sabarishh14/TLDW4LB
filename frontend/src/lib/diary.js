@@ -8,9 +8,9 @@
  * tmdbTv is set when the feed says the "film" is a series (Letterboxd lists some
  * miniseries): series are kept, but left out of the stats.
  *
- * A watch is a film on a day (id = filmKey@date), so importing again, or the
- * feed repeating what the export had, never logs it twice: each only fills in
- * what the entry lacks. `theatre` is the visitor's own say (true / false), or
+ * A watch is a film on a day (id = filmKey@date; a second watch of it that day
+ * filmKey@date#2), so importing again, or the feed repeating what the export had,
+ * never logs it twice: each only fills in what the entry lacks. `theatre` is the visitor's own say (true / false), or
  * null to go by the tags. `source` is 'export' once an export has the watch (its tags are known then),
  * 'rss' until then; theatreAsked is set once the visitor has been asked about one of those. `own` is
  * set on a film's watches once the visitor puts it back: from then on it's matched as TMDB has it,
@@ -24,7 +24,10 @@ import { isTheatreTag } from './letterboxdExport.js';
 /** One film, however Letterboxd names it: its title and year, case aside. */
 export const filmKeyOf = (title, year) => `${String(title || '').trim().toLowerCase()}|${String(year || '').trim()}`;
 
-export const entryIdOf = (filmKey, date) => `${filmKey}@${date}`;
+export const entryIdOf = (filmKey, date, nth = 1) => `${filmKey}@${date}${nth > 1 ? `#${nth}` : ''}`;
+
+/** "#2" for the second watch of a film on its day, "" for the first. */
+const nthOf = (e) => /@\d{4}-\d{2}-\d{2}(#\d+)$/.exec(e.id || '')?.[1] || '';
 
 /** Whether a watch was in a theatre: the visitor's say first, then its tags. */
 export function isTheatre(entry) {
@@ -51,7 +54,13 @@ export function unionTags(a = [], b = []) {
   return out;
 }
 
-const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id < b.id ? -1 : 1);
+/** By day; a film seen twice that day, the first watch first: not the rewatch, else as they were logged. */
+const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.filmKey < b.filmKey ? -1 : a.filmKey > b.filmKey ? 1
+  : !!a.rewatch - !!b.rewatch || (a.logged && b.logged && a.logged !== b.logged ? (a.logged < b.logged ? -1 : 1) : a.id < b.id ? -1 : 1));
+
+/** How well a watch kept here fits one coming in, of the same film on the same day: the same stars, the same
+ *  rewatch. Only for telling two watches of one day apart. */
+const fits = (e, w) => 1 + ((e.rating || null) === (w.rating || null) ? 2 : 0) + (!!e.rewatch === !!w.rewatch ? 1 : 0);
 
 /**
  * `incoming` watches ({title, year, date, rating, rewatch, liked, review, tags, link, tmdb_id, and
@@ -63,16 +72,40 @@ export function mergeWatches(existing, incoming, source) {
   const byLog = new Map(existing.filter(e => e.log).map(e => [e.log, e.id]));
   let added = 0, updated = 0;
   const moved = [];
-  for (const w of incoming) {
-    if (!w || !w.title || !/^\d{4}-\d{2}-\d{2}$/.test(w.date || '')) continue;
-    const filmKey = filmKeyOf(w.title, w.year);
-    const id = entryIdOf(filmKey, w.date);
-    let old = byId.get(id);
+  const valid = incoming.filter(w => w && w.title && /^\d{4}-\d{2}-\d{2}$/.test(w.date || ''));
+  const keyOf = (w) => filmKeyOf(w.title, w.year);
+  const mine = (w) => w.log && byId.get(byLog.get(w.log));                  // this very log, as kept here
+  const here = (w) => { const e = mine(w); return e && e.filmKey === keyOf(w) && e.date === w.date ? e : null; };
+  const free = (filmKey, date) => { let n = 1; while (byId.has(entryIdOf(filmKey, date, n))) n++; return entryIdOf(filmKey, date, n); };
+
+  // Which watch already kept each one coming in is. Its own log says, if it's known on that day; else one of
+  // the film's watches that day, not another log's, the best fitting first: a film seen twice in a day is
+  // two watches, in the export and the feed alike, and each is paired once.
+  const plan = new Map(), taken = new Set(valid.map(here).filter(Boolean).map(e => e.id));
+  const days = new Map();
+  for (const e of byId.values()) {
+    const day = entryIdOf(e.filmKey, e.date);
+    days.set(day, [...(days.get(day) || []), e]);
+  }
+  const pairs = [];
+  valid.forEach((w, i) => {
+    if (here(w)) return;
+    for (const e of days.get(entryIdOf(keyOf(w), w.date)) || []) {
+      if (!taken.has(e.id) && !(w.log && e.log)) pairs.push([fits(e, w), i, e]);
+    }
+  });
+  pairs.sort((x, y) => y[0] - x[0] || x[1] - y[1] || (x[2].id < y[2].id ? -1 : 1));
+  for (const [, i, e] of pairs) if (!plan.has(i) && !taken.has(e.id)) { plan.set(i, e); taken.add(e.id); }
+
+  valid.forEach((w, i) => {
+    const filmKey = keyOf(w);
+    const same = here(w), was = !same && mine(w);
+    let old = same || plan.get(i);
     // The same log on another day or film: changed on Letterboxd. It moves, with what was said
-    // about it here (a theatre visit, tags); onto the watch already there, if there's one.
-    const was = !old && w.log && byId.get(byLog.get(w.log));
-    if (was) {
+    // about it here (a theatre visit, tags); onto the watch already there, if that one has no log.
+    if (was && !old) {
       byId.delete(was.id);
+      const id = free(filmKey, w.date);
       const sameFilm = was.filmKey === filmKey;
       byId.set(id, {
         ...was, id, filmKey, title: String(w.title).trim(), year: String(w.year || '').trim(), date: w.date,
@@ -82,9 +115,10 @@ export function mergeWatches(existing, incoming, source) {
       });
       byLog.set(w.log, id);
       moved.push(id);
-      continue;
+      return;
     }
     if (!old) {
+      const id = free(filmKey, w.date);
       byId.set(id, {
         id, filmKey, title: String(w.title).trim(), year: String(w.year || '').trim(), date: w.date,
         rating: w.rating || null, rewatch: !!w.rewatch, liked: !!w.liked, review: w.review || null,
@@ -93,24 +127,28 @@ export function mergeWatches(existing, incoming, source) {
       });
       if (w.log) byLog.set(w.log, id);
       added++;
-      continue;
+      return;
     }
-    // Moved onto a day that already has a watch of the film: the two are one now.
-    const other = w.log && byLog.get(w.log);
-    if (other && other !== id && byId.has(other)) {
-      const o = byId.get(other);
-      byId.delete(other);
-      Object.assign(old, { tags: unionTags(old.tags, o.tags), theatre: old.theatre ?? o.theatre, theatreAsked: old.theatreAsked || o.theatreAsked });
-      byLog.set(w.log, id);
-      moved.push(id);
+    // Moved onto a day that already has this watch of the film (the export's, with no log): the two are one now.
+    if (was) {
+      byId.delete(was.id);
+      Object.assign(old, { tags: unionTags(old.tags, was.tags), theatre: old.theatre ?? was.theatre, theatreAsked: old.theatreAsked || was.theatreAsked });
+      moved.push(old.id);
     }
     // The feed's id for a watch the export brought, or one from before it was kept: quietly, not news.
     if (w.log && !old.log) {
       old.log = w.log; old.logged = w.logged || null;
-      byLog.set(w.log, id);
+      byLog.set(w.log, old.id);
     }
     if (source === 'export') old.source = source;
     let changed = false;
+    // Its own log, as Letterboxd has it now: the stars, the heart and whether it was a rewatch are as it says.
+    if (same) {
+      const now = { rating: w.rating || null, liked: !!w.liked, rewatch: !!w.rewatch };
+      for (const field of Object.keys(now)) {
+        if ((field === 'rating' ? old.rating || null : !!old[field]) !== now[field]) { old[field] = now[field]; changed = true; }
+      }
+    }
     for (const [field, value] of [['rating', w.rating], ['review', w.review], ['link', w.link], ['tmdbId', w.tmdb_id], ['tmdbTv', w.tmdb_tv]]) {
       if (value && !old[field]) { old[field] = value; changed = true; }
     }
@@ -118,8 +156,8 @@ export function mergeWatches(existing, incoming, source) {
     if (w.rewatch && !old.rewatch) { old.rewatch = true; changed = true; }
     const tags = unionTags(old.tags, w.tags);
     if (tags.length !== (old.tags || []).length) { old.tags = tags; changed = true; }
-    if (changed) { byId.set(id, old); updated++; }
-  }
+    if (changed) updated++;
+  });
   return { entries: [...byId.values()].sort(byDate), added, updated, moved };
 }
 
@@ -133,9 +171,21 @@ export function dropGone(entries, feed) {
   const items = (feed || []).filter(w => w && w.title);
   if (!items.length || items.some(w => !w.logged)) return { entries, removed: [] };
   const since = items.reduce((oldest, w) => (w.logged < oldest ? w.logged : oldest), items[0].logged);
-  const logs = new Set(items.map(w => w.log).filter(Boolean));
-  const ids = new Set(items.map(w => entryIdOf(filmKeyOf(w.title, w.year), w.date)));
-  const removed = entries.filter(e => e.log && e.logged && e.logged > since && !logs.has(e.log) && !ids.has(e.id)).map(e => e.id);
+  const logs = new Set(items.map(w => w.log).filter(Boolean)), kept = new Set(entries.map(e => e.log));
+  // A watch in the feed whose log isn't kept here (it came in before logs were): it keeps one of the
+  // film's watches that day.
+  const left = new Map();
+  for (const w of items) {
+    if (w.log && kept.has(w.log)) continue;
+    const day = entryIdOf(filmKeyOf(w.title, w.year), w.date);
+    left.set(day, (left.get(day) || 0) + 1);
+  }
+  const stays = (e) => {
+    const day = entryIdOf(e.filmKey, e.date), n = left.get(day);
+    if (n) left.set(day, n - 1);
+    return !!n;
+  };
+  const removed = entries.filter(e => e.log && e.logged && e.logged > since && !logs.has(e.log) && !stays(e)).map(e => e.id);
   if (!removed.length) return { entries, removed };
   const gone = new Set(removed);
   return { entries: entries.filter(e => !gone.has(e.id)), removed };
@@ -205,7 +255,7 @@ export function oneFilmEach(entries, films) {
   const out = [], seen = new Map();
   for (const e of entries) {
     const filmKey = keys.get(e.filmKey) || e.filmKey;
-    const watch = entryIdOf(filmKey, e.date);
+    const watch = entryIdOf(filmKey, e.date) + nthOf(e);
     if (seen.has(watch)) {
       const kept = out[seen.get(watch)];
       out[seen.get(watch)] = { ...kept, rating: kept.rating || e.rating, review: kept.review || e.review, liked: kept.liked || e.liked,
@@ -252,7 +302,10 @@ export function wasShowing(entry, film, country) {
 /** {film: its first watch in the diary}. */
 export function firstWatches(entries) {
   const first = {};
-  for (const e of entries) if (!first[e.filmKey] || e.date < first[e.filmKey].date) first[e.filmKey] = e;
+  for (const e of entries) {
+    const was = first[e.filmKey];                       // seen twice on its first day: the one that isn't the rewatch
+    if (!was || e.date < was.date || (e.date === was.date && was.rewatch && !e.rewatch)) first[e.filmKey] = e;
+  }
   return first;
 }
 

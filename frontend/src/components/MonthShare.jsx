@@ -123,6 +123,7 @@ export default function MonthShare({ start, entries, films, country, favourites,
   const at = months.indexOf(month);
   const facts = useMemo(() => factsOf(monthStats(entries, films, month, { favourites, tops, fresh, country }), username), [entries, films, month, favourites, tops, fresh, country, username]);
   const [editing, setEditing] = useState(false);
+  const [format, setFormat] = useState('story');         // the month changes; Story or Post, as picked, stays
   const close = useRef(null);
   const go = (step) => months[at + step] && setMonth(months[at + step]);
   useEffect(() => lockScroll(), []);
@@ -153,7 +154,7 @@ export default function MonthShare({ start, entries, films, country, favourites,
           <button ref={close} onClick={onClose} aria-label="Close"><X size={18} /></button>
         </div>
         <div className="slide month-slide">
-          <SharePicture key={month} name={`tldw-${month}`} text={text} facts={facts} onEdit={facts.pool.length > 1 ? () => setEditing(true) : null} cards={['story', 'post'].map(format => [format, ref => <MonthCard ref={ref} f={facts} format={format} />])} />
+          <SharePicture key={month} name={`tldw-${month}`} text={text} facts={facts} format={format} onFormat={setFormat} onEdit={facts.pool.length > 1 ? () => setEditing(true) : null} cards={['story', 'post'].map(size => [size, ref => <MonthCard ref={ref} f={facts} format={size} />])} />
         </div>
         <AnimatePresence>
           {editing && <TopEdit key="edit" pool={facts.pool} topFor={(own, without) => topOf(facts.pool, { own, fresh: without, most: facts.most })} own={facts.own} fresh={fresh}

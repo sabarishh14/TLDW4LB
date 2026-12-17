@@ -47,10 +47,12 @@ function useFit(box, sizes) {
  *   text       what a post says with it
  *   facts      what the cards say: new ones, and they're drawn again
  *   onEdit     if there's something on it to change
+ *   format, onFormat   the size shown, if it's kept outside (to stay when the picture is another's)
  *   children   more buttons
  */
-export default function SharePicture({ cards, name, text, facts, onEdit, children }) {
-  const [format, setFormat] = useState(cards[0][0]);
+export default function SharePicture({ cards, name, text, facts, onEdit, format: kept, onFormat, children }) {
+  const [own, setOwn] = useState(cards[0][0]);
+  const format = kept || own, setFormat = onFormat || setOwn;
   const [note, setNote] = useState('');
   const refs = { post: useRef(null), story: useRef(null) };
   const pictures = useRef({});

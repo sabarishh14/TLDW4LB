@@ -58,7 +58,9 @@ function usePages(box, { index, count, go }, stuck) {
   const [last, setLast] = useState({ index, way: -1 });     // it opens on the latest, with only earlier ones to go to
   if (last.index !== index) setLast({ index, way: Math.sign(index - last.index) });
 
-  const step = () => box.current.clientWidth + BETWEEN;
+  // Its exact width: a phone's is seldom a whole number, and what's rounded off adds up over years of months,
+  // so a slide would end beside where the page rests, and jump there.
+  const step = () => box.current.getBoundingClientRect().width + BETWEEN;
   const now = () => -new DOMMatrixReadOnly(getComputedStyle(track.current).transform).m41 / step();      // in pages
   const hold = useCallback((at) => {
     slide.current?.cancel();

@@ -1,7 +1,8 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ChevronLeft, ChevronRight, Clapperboard, Heart, Hourglass, Popcorn, Repeat2, X } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Clapperboard, Heart, Hourglass, Popcorn, Repeat2, X } from 'lucide-react';
 import { Foot, Glow, Head, Numbers, Pic } from './ShareCards.jsx';
+import MonthPick from './MonthPick.jsx';
 import SharePicture from './SharePicture.jsx';
 import TopEdit from './TopEdit.jsx';
 import { Stars } from './ui.jsx';
@@ -133,7 +134,8 @@ function factsOf(m, user) {
 }
 
 /**
- * The month's picture over the page, with the months before and after it a swipe or a tap away.
+ * The month's picture over the page, with the months before and after it a swipe or a tap away, and all the
+ * others under its name.
  *   tops, fresh    as in lib/top.js; onTop(month, {own, fresh}) keeps what they changed
  *   open           false: it's only made ahead, out of sight, for the tap to show it at once
  */
@@ -141,6 +143,11 @@ export default function MonthShare({ open, start, entries, films, country, favou
   const months = useMemo(() => monthsIn(entries), [entries]);
   const [month, setMonth] = useState(start);
   const at = months.indexOf(month);
+  const counts = useMemo(() => {
+    const films = new Map(months.map(m => [m, new Set()]));
+    for (const e of entries) films.get(e.date.slice(0, 7)).add(e.filmKey);
+    return new Map([...films].map(([m, its]) => [m, its.size]));
+  }, [entries, months]);
   // Each month's worked out once, when it's near: the ones beside it are ready to swipe to.
   const factsFor = useMemo(() => {
     const known = new Map();
@@ -157,7 +164,9 @@ export default function MonthShare({ open, start, entries, films, country, favou
   const cardsOf = (m) => ['story', 'post'].map(size => [size, () => <MonthCard f={factsFor(m)} format={size} />]);
   const [editing, setEditing] = useState(false);
   const [format, setFormat] = useState('story');         // the month changes; Story or Post, as picked, stays
-  const close = useRef(null);
+  const [picking, setPicking] = useState(false);         // another month, from them all
+  const close = useRef(null), name = useRef(null);
+  const picked = () => { setPicking(false); name.current.focus({ preventScroll: true }); };
   const go = (step) => months[at + step] && setMonth(months[at + step]);
   useEffect(() => (open ? lockScroll() : undefined), [open]);
   useEffect(() => { if (open) close.current.focus({ preventScroll: true }); }, [open]);
@@ -165,6 +174,7 @@ export default function MonthShare({ open, start, entries, films, country, favou
     if (!open) return undefined;
     const key = (e) => {
       if (editing) return;
+      if (picking) { if (e.key === 'Escape') picked(); return; }
       if (e.key === 'Escape') onClose();
       else if (e.key === 'ArrowLeft') go(-1);
       else if (e.key === 'ArrowRight') go(1);
@@ -184,7 +194,9 @@ export default function MonthShare({ open, start, entries, films, country, favou
         <div className="story-top month-top">
           <span className="month-pick">
             <button onClick={() => go(-1)} disabled={at <= 0} aria-label="The month before"><ChevronLeft size={18} /></button>
-            <b aria-live="polite">{monthName(month)} {month.slice(0, 4)}</b>
+            <button ref={name} className="month-now" onClick={() => (picking ? picked() : setPicking(true))} disabled={months.length < 2} aria-haspopup="dialog" aria-expanded={picking}>
+              <b aria-live="polite">{monthName(month)} {month.slice(0, 4)}</b>{months.length > 1 && <ChevronDown size={16} aria-hidden="true" />}
+            </button>
             <button onClick={() => go(1)} disabled={at >= months.length - 1} aria-label="The month after"><ChevronRight size={18} /></button>
           </span>
           <button ref={close} onClick={onClose} aria-label="Close"><X size={18} /></button>
@@ -193,6 +205,9 @@ export default function MonthShare({ open, start, entries, films, country, favou
           {facts && <SharePicture waiting={!open} name={`tldw-${month}`} text={text} facts={facts} format={format} onFormat={setFormat} onEdit={facts.pool.length > 1 ? () => setEditing(true) : null} cards={cardsOf(month)}
             pages={{ index: at, count: months.length, go: (i) => setMonth(months[i]), cardsOf: (i) => cardsOf(months[i]) }} />}
         </div>
+        <AnimatePresence>
+          {picking && <MonthPick key="pick" counts={counts} month={month} onPick={(m) => { picked(); setMonth(m); }} onClose={picked} />}
+        </AnimatePresence>
         <AnimatePresence>
           {editing && <TopEdit key="edit" pool={facts.pool} topFor={(own, without) => topOf(facts.pool, { own, fresh: without, most: facts.most })} own={facts.own} fresh={fresh}
             crown="Film of the month" onDone={(made) => { setEditing(false); onTop(month, made); }} />}

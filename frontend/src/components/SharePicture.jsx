@@ -50,13 +50,15 @@ const LET_GO = { duration: 340, easing: 'cubic-bezier(0.2, 0.7, 0.2, 1)' };     
  * The slide is the browser's own animation, of nothing but where the pages are: a phone's graphics do that
  * by themselves, so it stays smooth while the next page is being made.
  * {track (ref for what holds them), still (no slide is on), near (the page it slides from), way (the last
- * change: -1 back, 1 on), swipe (for their box)}.
+ * change: -1 back, 1 on), leap (the page it's leaving for one far off: that's put beside the new one for the
+ * slide, or it'd go past all those between, which aren't there), swipe (for their box)}.
  */
 function usePages(box, { index, count, go }, stuck) {
   const track = useRef(null), slide = useRef(null), from = useRef(null), swiped = useRef(false), calm = useReducedMotion();
   const [settled, setSettled] = useState(index);
-  const [last, setLast] = useState({ index, way: -1 });     // it opens on the latest, with only earlier ones to go to
-  if (last.index !== index) setLast({ index, way: Math.sign(index - last.index) });
+  const [last, setLast] = useState({ index, way: -1, from: index });     // it opens on the latest, with only earlier ones to go to
+  if (last.index !== index) setLast({ index, way: Math.sign(index - last.index), from: last.index });
+  const leapt = Math.abs(index - last.from) > 2;
 
   // Its exact width: a phone's is seldom a whole number, and what's rounded off adds up over years of months,
   // so a slide would end beside where the page rests, and jump there.
@@ -67,8 +69,8 @@ function usePages(box, { index, count, go }, stuck) {
     slide.current = null;
     track.current.style.transform = `translateX(calc(${-at * 100}% - ${at * BETWEEN}px))`;
   }, []);
-  const slideTo = useCallback((to, how) => {
-    const at = now();
+  const slideTo = useCallback((to, how, by = 0) => {
+    const at = now() + by;
     hold(to);
     if (calm || Math.abs(at - to) < 0.002) { setSettled(to); return; }
     // In pixels: a share of the width isn't something the graphics can work out by themselves.
@@ -78,10 +80,11 @@ function usePages(box, { index, count, go }, stuck) {
   }, [hold, calm]);
   const placed = useRef(false);
   useLayoutEffect(() => {
-    if (placed.current) slideTo(index, swiped.current ? LET_GO : TAPPED);
+    if (placed.current) slideTo(index, swiped.current ? LET_GO : TAPPED, leapt ? index - last.way - last.from : 0);
     else hold(index);
     placed.current = true;
     swiped.current = false;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index, hold, slideTo]);
   useEffect(() => () => slide.current?.cancel(), []);
 
@@ -103,7 +106,8 @@ function usePages(box, { index, count, go }, stuck) {
       if (to !== index && to >= 0 && to < count) { swiped.current = true; go(to); } else slideTo(index, LET_GO);
     },
   } : {};
-  return { track, still: settled === index, near, way: last.way, swipe };
+  const still = settled === index;
+  return { track, still, near, way: last.way, leap: leapt && !still ? last.from : null, swipe };
 }
 
 /**
@@ -129,7 +133,7 @@ export default function SharePicture({ cards, name, text, facts, onEdit, format:
   const phone = useMemo(sharesFiles, []);
   const file = `${name}-${format}.png`;
   const [paste, setPaste] = useState(null);          // 'copied' | 'saved'
-  const { track, still, near, way, swipe } = usePages(box, pages || { index: 0, count: 1 }, Boolean(paste));
+  const { track, still, near, way, leap, swipe } = usePages(box, pages || { index: 0, count: 1 }, Boolean(paste));
   const here = pages ? pages.index : 0;
   useEffect(() => { setNote(''); setPaste(null); }, [name]);
 
@@ -142,16 +146,17 @@ export default function SharePicture({ cards, name, text, facts, onEdit, format:
   const wanted = [idOf(here, format), ...beside, ...cards.map(([f]) => idOf(here, f))];
   const next = wanted.find(id => !ready.includes(id));
   useEffect(() => {
-    if (!next || waiting) return undefined;
+    if (!next || waiting || leap !== null) return undefined;
     const add = () => setReady(list => [...list.filter(id => id !== next && Math.abs(parseInt(id, 10) - here) <= 2), next]);
     if (next !== wanted[0]) return whenIdle(add, ready.length > 1 ? 60 : 350);         // the first once it's open
     add();                                             // it's shown already: only to be kept
     return undefined;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [next, waiting]);
+  }, [next, waiting, leap]);
   const hurry = () => { const missing = beside.slice(0, 2).filter(id => !ready.includes(id)); if (missing.length) setReady(list => [...list, ...missing]); };
-  const passing = (i) => i >= Math.min(here, near) && i <= Math.max(here, near);
+  const passing = (i) => (leap !== null ? i === here || i === leap : i >= Math.min(here, near) && i <= Math.max(here, near));
   const shown = (pages ? Array.from({ length: pages.count }, (_, i) => i) : [0])
+    .filter(i => (leap !== null ? passing(i) : Math.abs(i - here) <= 2))
     .map(i => [i, cards.map(([f]) => f).filter(f => ready.includes(idOf(i, f)) || (f === format && passing(i)))]).filter(([, sizes]) => sizes.length);
   // Drawn while it's looked at, so a tap shares at once: a phone only shares soon after the tap.
   const pictureOf = useCallback((f) => {
@@ -210,8 +215,8 @@ export default function SharePicture({ cards, name, text, facts, onEdit, format:
       </motion.div>
       <motion.div ref={box} className={`sc-box${pages ? ' pages' : ''}`} {...(pages ? { onPointerDown: hurry } : pop(0.15))} {...swipe}>
         <div ref={track} className="sc-track">
-          {shown.map(([i, sizes]) => (
-            <div key={i} className="sc-page" style={{ left: `calc(${i * 100}% + ${i * BETWEEN}px)` }} aria-hidden={i !== here}>
+          {shown.map(([i, sizes]) => [i, sizes, i === leap ? here - way : i]).map(([i, sizes, spot]) => (
+            <div key={i} className="sc-page" style={{ left: `calc(${spot * 100}% + ${spot * BETWEEN}px)` }} aria-hidden={i !== here}>
               {(i === here ? cards : pages.cardsOf(i)).map(([f, card]) => sizes.includes(f) && (
                 <div key={f} ref={i === here ? refs[f] : null} className={`sc-frame${f === format ? '' : ' away'}${paste ? ' blurred' : ''}`} style={place(f)} aria-hidden={f !== format || Boolean(paste)}>
                   {card()}

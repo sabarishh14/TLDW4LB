@@ -1,10 +1,11 @@
-import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useStore } from './store.jsx';
 import { computeStats } from './lib/stats.js';
 import { isSeries, listsToAsk, oneFilmEach, theatreFromLists, theatreUnknown } from './lib/diary.js';
 import { homeCountry } from './lib/region.js';
 import { monthToShow, monthsIn } from './lib/month.js';
+import { whenIdle } from './lib/idle.js';
 import { lockScroll } from './lib/scrollLock.js';
 import { Busy, Footer, Toast, TopBar } from './components/Chrome.jsx';
 import Start from './components/Start.jsx';
@@ -42,6 +43,8 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [sharedMonth, setSharedMonth] = useState(null);       // '2026-12', while its picture's open
+  const [made, setMade] = useState(null);           // the month's page made ahead (below): {month, entries, films}
+  const [visits, setVisits] = useState(0);          // each opening of it is a new one
   // The opening: once a visit (a reload doesn't count), not for those who'd rather nothing moved.
   const [intro, setIntro] = useState(() => {
     try { return !sessionStorage.getItem('tldw-intro') && !window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; }
@@ -101,7 +104,7 @@ export default function App() {
     return () => clearTimeout(soon);
   }, [mayKeep]);
   // The story's button stands out till the story's been played once.
-  const playStory = () => { setPlaying(true); if (!settings.storyPlayed) updateSettings({ storyPlayed: true }); };
+  const playStory = () => { setPlaying(true); setMade(null); if (!settings.storyPlayed) updateSettings({ storyPlayed: true }); };
   // The face-off's word on a year's top five, or what was changed by hand on a picture: the later one.
   const keepFavourites = (keys) => updateSettings({ favourites: { ...settings.favourites, [shownYear]: keys }, tops: { ...settings.tops, [shownYear]: undefined } });
   const keepTop = (period, { own, fresh: without }) => updateSettings({ tops: { ...settings.tops, [period]: own || undefined }, freshTops: without });
@@ -117,6 +120,17 @@ export default function App() {
     const id = idle(() => { loadWrapped().catch(() => {}); loadMonth().catch(() => {}); }, { timeout: 4000 });
     return () => (window.cancelIdleCallback || clearTimeout)(id);
   }, [hasData]);
+
+  // The month's page is made ahead, out of sight, once nothing else is going on: a full month takes a phone
+  // a moment, and then the tap only has to show it. Made again when what's on it has changed.
+  const kept = !!made && made.month === month && made.entries === entries && made.films === films;
+  const quiet = hasData && page === 'stats' && !!month && !busy && !intro && !listing && !asking && keeping !== 'ask' && !openFilm && !settingsOpen && !playing && !sharedMonth;
+  useEffect(() => {
+    if (!quiet || kept || navigator.connection?.saveData) return undefined;
+    return whenIdle(() => startTransition(() => setMade({ month, entries, films })), 1200);
+  }, [quiet, kept, month, entries, films]);
+  const monthPage = sharedMonth || (kept && page === 'stats' ? month : null);
+  const closeMonth = () => { setSharedMonth(null); setMade(null); setVisits(n => n + 1); };
 
   // The diary's still coming out of the browser's database: a moment, on a plain page.
   if (!ready) return null;
@@ -173,10 +187,10 @@ export default function App() {
         )}
       </AnimatePresence>
       <AnimatePresence>
-        {sharedMonth && (
-          <Suspense key="month" fallback={null}>
-            <MonthShare start={sharedMonth} entries={entries} films={films} country={COUNTRY} favourites={settings.favourites} tops={settings.tops} fresh={settings.freshTops} onTop={keepTop}
-              username={settings.username} theme={settings.theme} onClose={() => setSharedMonth(null)} />
+        {monthPage && (
+          <Suspense key={`${visits} ${monthPage}`} fallback={null}>
+            <MonthShare open={!!sharedMonth} start={monthPage} entries={entries} films={films} country={COUNTRY} favourites={settings.favourites} tops={settings.tops} fresh={settings.freshTops} onTop={keepTop}
+              username={settings.username} theme={settings.theme} onClose={closeMonth} />
           </Suspense>
         )}
       </AnimatePresence>

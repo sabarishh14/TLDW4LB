@@ -1,4 +1,4 @@
-import { forwardRef, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronLeft, ChevronRight, Clapperboard, Heart, Hourglass, Popcorn, Repeat2, X } from 'lucide-react';
 import { Foot, Glow, Head, Numbers, Pic } from './ShareCards.jsx';
@@ -106,12 +106,12 @@ function Films({ f }) {
   );
 }
 
-const MonthCard = memo(forwardRef(function MonthCard({ f, format }, ref) {
+const MonthCard = memo(function MonthCard({ f, format }) {
   // Names are sized by their letters: again once the font's in, if it wasn't.
   const [inked, setInked] = useState(fontsIn);
   useEffect(() => { if (!inked) fontsReady().then(() => setInked(true)); }, [inked]);
   return (
-    <div ref={ref} className={`sc sc-${format} sc-month`}>
+    <div className={`sc sc-${format} sc-month`}>
       <Glow f={f} format={format} />
       <Head f={f} title={f.name} what={[f.user && `@${f.user}`, f.year].filter(Boolean).join(' · ')} />
       <Numbers f={f} />
@@ -119,7 +119,7 @@ const MonthCard = memo(forwardRef(function MonthCard({ f, format }, ref) {
       <Foot f={f} />
     </div>
   );
-}));
+});
 
 /** What the cards say. Its numbers are only the plain ones: an average of a few films says little. */
 function factsOf(m, user) {
@@ -135,8 +135,9 @@ function factsOf(m, user) {
 /**
  * The month's picture over the page, with the months before and after it a swipe or a tap away.
  *   tops, fresh    as in lib/top.js; onTop(month, {own, fresh}) keeps what they changed
+ *   open           false: it's only made ahead, out of sight, for the tap to show it at once
  */
-export default function MonthShare({ start, entries, films, country, favourites, tops, fresh, onTop, username, theme, onClose }) {
+export default function MonthShare({ open, start, entries, films, country, favourites, tops, fresh, onTop, username, theme, onClose }) {
   const months = useMemo(() => monthsIn(entries), [entries]);
   const [month, setMonth] = useState(start);
   const at = months.indexOf(month);
@@ -148,21 +149,20 @@ export default function MonthShare({ start, entries, films, country, favourites,
       return known.get(m);
     };
   }, [entries, films, favourites, tops, fresh, country, username]);
-  // The page first, then what's on it: a tap is answered at once, however full the month.
-  const [opened, setOpened] = useState(false);
-  useEffect(() => {
-    let turn = requestAnimationFrame(() => { turn = requestAnimationFrame(() => setOpened(true)); });
-    return () => cancelAnimationFrame(turn);
-  }, []);
+  // Not made ahead: the page first, then what's on it, so a tap is answered at once, however full the month.
+  // Not while the page fades in, or a phone gets stuck halfway, with the stats showing through.
+  const [opened, setOpened] = useState(!open);
+  useEffect(() => { const soon = setTimeout(() => setOpened(true), 160); return () => clearTimeout(soon); }, []);
   const facts = opened ? factsFor(month) : null;
-  const cardsOf = (m) => ['story', 'post'].map(size => [size, ref => <MonthCard ref={ref} f={factsFor(m)} format={size} />]);
+  const cardsOf = (m) => ['story', 'post'].map(size => [size, () => <MonthCard f={factsFor(m)} format={size} />]);
   const [editing, setEditing] = useState(false);
   const [format, setFormat] = useState('story');         // the month changes; Story or Post, as picked, stays
   const close = useRef(null);
   const go = (step) => months[at + step] && setMonth(months[at + step]);
-  useEffect(() => lockScroll(), []);
-  useEffect(() => close.current.focus({ preventScroll: true }), []);
+  useEffect(() => (open ? lockScroll() : undefined), [open]);
+  useEffect(() => { if (open) close.current.focus({ preventScroll: true }); }, [open]);
   useEffect(() => {
+    if (!open) return undefined;
     const key = (e) => {
       if (editing) return;
       if (e.key === 'Escape') onClose();
@@ -172,16 +172,15 @@ export default function MonthShare({ start, entries, films, country, favourites,
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   });
+  // One colour for as long as it's open: the whole screen changing with every month is a flicker.
   const palette = PALETTES[theme === 'lb' ? 'lb' : 'midnight'];
-  const behind = palette[Number(month.slice(5)) % palette.length];
+  const behind = palette[Number(start.slice(5)) % palette.length];
   const one = facts?.top[0];
   const text = facts && `My ${facts.name} in film: ${plural(facts.films, 'film', 'films')}${facts.hours ? `, ${plural(facts.hours, 'hour', 'hours')}` : ''}${facts.trips ? `, ${plural(facts.trips, 'theatre trip', 'theatre trips')}` : ''}.${one ? ` Film of the month: ${one.name}.` : ''}`;
   return (
-    <motion.div className="wrapped" role="dialog" aria-modal="true" aria-label="Share a month" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-      <div className="story month-story">
-        <AnimatePresence initial={false}>
-          <motion.div key={behind} className="story-bg" style={{ background: behind }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0.99 }} transition={{ duration: 0.45 }} />
-        </AnimatePresence>
+    <motion.div className={`wrapped month-share${open ? '' : ' waiting'}`} role="dialog" aria-modal="true" aria-label="Share a month" initial={false} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+      <div className="story">
+        <div className="story-bg" style={{ background: behind }} />
         <div className="story-top month-top">
           <span className="month-pick">
             <button onClick={() => go(-1)} disabled={at <= 0} aria-label="The month before"><ChevronLeft size={18} /></button>
@@ -190,8 +189,8 @@ export default function MonthShare({ start, entries, films, country, favourites,
           </span>
           <button ref={close} onClick={onClose} aria-label="Close"><X size={18} /></button>
         </div>
-        <div className="slide month-slide">
-          {facts && <SharePicture name={`tldw-${month}`} text={text} facts={facts} format={format} onFormat={setFormat} onEdit={facts.pool.length > 1 ? () => setEditing(true) : null} cards={cardsOf(month)}
+        <div className={`slide month-slide${facts ? ' in' : ''}`}>
+          {facts && <SharePicture waiting={!open} name={`tldw-${month}`} text={text} facts={facts} format={format} onFormat={setFormat} onEdit={facts.pool.length > 1 ? () => setEditing(true) : null} cards={cardsOf(month)}
             pages={{ index: at, count: months.length, go: (i) => setMonth(months[i]), cardsOf: (i) => cardsOf(months[i]) }} />}
         </div>
         <AnimatePresence>

@@ -384,8 +384,8 @@ function Summary({ d, year, username, favourites, tops, fresh, onReplay, onEdit 
     + `${one ? ` ${facts.all ? 'Favourite' : 'Film of the year'}: ${one.name}.` : ''}`;
   return (
     <SharePicture name={`tldw-${year}`} text={text} facts={facts} onEdit={facts.pool.length > 1 ? () => onEdit(facts) : null} cards={[
-      ['post', ref => <PostCard ref={ref} f={facts} />],
-      ['story', ref => <StoryCard ref={ref} f={facts} byMonth={d.by_month} />],
+      ['post', () => <PostCard f={facts} />],
+      ['story', () => <StoryCard f={facts} byMonth={d.by_month} />],
     ]}>
       <button className="btn ghost icon" onClick={onReplay} aria-label="Replay"><RotateCcw size={16} /></button>
     </SharePicture>

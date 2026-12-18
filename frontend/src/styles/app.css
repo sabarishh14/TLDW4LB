@@ -711,7 +711,7 @@ body.intro-cover .topbar, body.intro-cover .page, body.intro-cover .footer, body
 /* ── Wrapped story ─────────────────────────────────────────────────────── */
 .wrapped { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: #050608; }
 /* What moves on the page under it stands still: nobody sees it, and a phone would go on drawing it. */
-body:has(.wrapped) .backdrop span, body:has(.wrapped) .play-hint span, body:has(.wrapped) .play-btn::after, body:has(.wrapped) .play-shine::before { animation-play-state: paused; }
+body:has(.wrapped:not(.waiting)) :is(.backdrop span, .play-hint span, .play-btn::after, .play-shine::before) { animation-play-state: paused; }
 .story { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation; position: relative; width: min(440px, 100vw); height: min(820px, 100dvh); overflow: hidden; overflow: clip; color: #fff; border-radius: clamp(0px, (100vw - 480px) * 999, 28px); box-shadow: 0 30px 90px rgba(0, 0, 0, 0.7); }
 .story-bg { position: absolute; inset: 0; transition: background 0.8s ease; }
 .story-bars { position: absolute; top: 12px; left: 12px; right: 12px; z-index: 6; display: flex; gap: 4px; }
@@ -797,7 +797,7 @@ body:has(.wrapped) .backdrop span, body:has(.wrapped) .play-hint span, body:has(
 .sc-story { width: 1080px; height: 1920px; padding: 180px 72px 200px; gap: 26px; }
 .sc > * { position: relative; }
 /* Already blurred, and fading out over its last 160px, right and below (lib/glow.js). */
-.sc > .sc-glow { position: absolute; left: -15%; top: -15%; width: calc(100% + 160px); max-width: none; height: calc(75% + 160px); opacity: 0.65; transition: opacity 0.3s; }
+.sc > .sc-glow { position: absolute; left: -15%; top: -15%; width: calc(100% + 160px); max-width: none; height: calc(75% + 160px); opacity: 0.65; }
 .sc > .sc-glow[data-waiting] { opacity: 0; }
 .sc > .sc-shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(15, 19, 23, 0.3), rgba(15, 19, 23, 0.78) 42%, #0f1317 72%); }
 .sc-head { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-bottom: 26px; }
@@ -908,8 +908,12 @@ body:has(.wrapped) .backdrop span, body:has(.wrapped) .play-hint span, body:has(
 .month-pick b { min-width: 8.6rem; font-size: 0.95rem; text-align: center; }
 .story-top button:disabled { opacity: 0.35; }
 .month-slide { padding: 76px 20px 24px; }
-/* Opening it: only moved and faded, which a phone does smoothly whatever else it's busy with. */
-.month-story, .sc-in { animation: sc-in 0.36s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+/* Opening it: the page, then what's on it, in one piece. Only moved and faded, which a phone does smoothly
+   whatever else it's busy with. */
+.month-share { animation: sc-show 0.14s ease-out backwards; }
+.month-share.waiting { visibility: hidden; pointer-events: none; animation: none; }           /* made ahead */
+.month-share:not(.waiting) .month-slide.in { animation: sc-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+@keyframes sc-show { from { opacity: 0; } }
 @keyframes sc-in { from { opacity: 0; transform: translateY(18px); } }
 /* On the last slide: a look at it, and what to do with it. */
 .sc-bar { align-self: center; display: flex; align-items: center; gap: 8px; }
@@ -923,12 +927,13 @@ body:has(.wrapped) .backdrop span, body:has(.wrapped) .play-hint span, body:has(
 .sc-box.pages { pointer-events: auto; touch-action: pan-y; cursor: grab; }
 .sc-box.pages:active { cursor: grabbing; }
 .sc-track, .sc-page { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
-.sc-box.pages .sc-track { will-change: transform; pointer-events: none; }
+.sc-box.pages .sc-track { pointer-events: none; }
+/* Each on a layer of its own, always, like what's around them: a layer made, or one that grows, in the
+   middle of a slide is drawn again, and a phone shows black until it is. */
+.sc-box.pages .sc-track, .sc-box.pages .sc-page, .month-share .story-top, .month-share .sc-bar, .month-share .story-actions { will-change: transform; }
 .sc-frame { position: absolute; top: 0; left: 0; overflow: hidden; border-radius: 30px; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.14), 0 40px 90px rgba(0, 0, 0, 0.55); transform-origin: 0 0; transition: filter 0.3s; }
-/* One size or the other, never both at once: the new one fades in where the old one was. */
-.sc-frame:not(.away) { animation: sc-show 0.22s ease-out; }
+/* One size or the other, never both at once. */
 .sc-frame.away { visibility: hidden; pointer-events: none; }
-@keyframes sc-show { from { opacity: 0; } }
 .sc-frame.blurred { filter: blur(10px) brightness(0.5); pointer-events: none; }
 /* Over the blurred picture: it's copied, and X only wants a paste. */
 .sc-paste { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.6rem; padding: 1.5rem; text-align: center; color: #fff; }

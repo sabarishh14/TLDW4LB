@@ -1,5 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Analytics } from '@vercel/analytics/react';
 import App from './App.jsx';
 import { StoreProvider } from './store.jsx';
 import './styles/theme.css';
@@ -22,5 +23,7 @@ createRoot(document.getElementById('root')).render(
     <StoreProvider>
       <App />
     </StoreProvider>
+    {/* Counts visits, without cookies. Only on the live site: there's nothing to count elsewhere. */}
+    {import.meta.env.PROD && <Analytics />}
   </StrictMode>,
 );

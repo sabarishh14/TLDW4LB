@@ -835,5 +835,5 @@ test('gaps from before they were looked for: only with a feed\'s worth since the
 
 test('month: whether a name fits, word by word', () => {
   assert.deepEqual([fits('Avengers: Infinity War', 180, 19, 1), fits('Avengers: Infinity War', 180, 19, 2), fits('Wignyapthi', 60, 19, 2)], [false, true, false]);
-  assert.equal(fits('A B C', 33.6, 20, 2), true);
+  assert.equal(fits('A B C', 34.5, 20, 2), true);
 });

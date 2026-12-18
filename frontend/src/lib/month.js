@@ -6,6 +6,7 @@ import { MONTHS_LONG } from './format.js';
 import { firstWatches, isFirstDay, isTheatre } from './diary.js';
 import { inOrder, keptFor } from './knockout.js';
 import { computeStats } from './stats.js';
+import { linesOf } from './text.js';
 import { topOf } from './top.js';
 
 /** The months with a film in them, the oldest first: ['2026-11', '2026-12']. */
@@ -67,29 +68,20 @@ export function monthStats(entries, films, month, { favourites, tops, fresh, cou
   };
 }
 
-const WIDE = 936;                                      // the picture, between its margins
+export const WIDE = 936;                                      // the picture, between its margins
 const ROOMY = 64, TALLEST = 112;                       // a diary row's height
 export const READS = 19;                               // a title smaller than this is hard to read on a phone
 const SHRINK = 0.85;                                   // how much smaller a long name gets before it's cut, or its short one is used
-const LETTER = 0.56;                                   // how wide a letter is, for its size
 
 /** Whether a name fits in this many lines of a width, its letters this size. */
-export function fits(name, width, size, lines) {
-  const most = width / (size * LETTER);
-  let used = 1, at = 0;
-  for (const word of String(name).split(/\s+/)) {
-    if (word.length > most) return false;
-    if (at && at + 1 + word.length > most) { used++; at = word.length; } else at += (at ? 1 : 0) + word.length;
-  }
-  return used <= lines;
-}
+export const fits = (name, width, size, lines) => linesOf(name, width / size) <= lines;
 
 /** How wide a watch's stars and marks are, for their size. */
 const marksWidth = (w) => 0.95 * Math.ceil(w.rating || 0) + 1.4 * (w.liked + w.again) + (w.opening ? 3.2 : w.theatre ? 1.4 : 0);
 
 /**
  * The diary in a space this high: {across (columns), row (their height), gap (between rows), between (columns),
- * pad (inside one), day, title, stars (their sizes), lines (a title's), score (how well it reads)}. The columns
+ * pad (inside one), words (the width for them), day, title, stars (their sizes), lines (a title's), score (how well it reads)}. The columns
  * and lines that read best: big enough, the whole name of each film, and its marks inside its column.
  */
 export function diaryFit(watches, height) {
@@ -103,7 +95,7 @@ export function diaryFit(watches, height) {
       const title = Math.min(28, row / (lines === 2 ? 3.3 : 2.3), room / (big * 2.1 + (lines === 2 ? 8.5 : 10)));
       const words = room - title * big * 2.1;
       const cut = watches.filter(w => ![w.name, w.short].some(name => name && fits(name, words, title * SHRINK, lines))).length;
-      return { across, row, gap, between, pad, lines, title, day: title * big, stars: Math.min(title * 0.8, words / Math.max(...watches.map(marksWidth), 1)),
+      return { across, row, gap, between, pad, words, lines, title, day: title * big, stars: Math.min(title * 0.8, words / Math.max(...watches.map(marksWidth), 1)),
         score: Math.min(1, title / READS) * (1 - cut / n / 2) };
     }).sort((a, b) => b.title - a.title));
   }

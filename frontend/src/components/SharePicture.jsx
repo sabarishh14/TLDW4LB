@@ -4,7 +4,7 @@ import { Check, Copy, Download, Instagram, Pencil, Share2 } from 'lucide-react';
 import { SIZES } from './ShareCards.jsx';
 import { onPhone } from './Start.jsx';
 import { XLogo } from './ui.jsx';
-import { QUOTE_POST, canCopy, copy, download, drawn, share, xPost } from '../lib/share.js';
+import { QUOTE_POST, canCopy, copy, download, drawnCard, share, xPost } from '../lib/share.js';
 
 // A picture to share, as a post or a story: the year's (Wrapped.jsx) and the month's (MonthShare.jsx).
 
@@ -40,11 +40,18 @@ function useFit(box, sizes) {
   };
 }
 
+/** Does something once the browser has a moment, after a wait. Gives what calls it off. */
+function whenIdle(go, wait) {
+  let idle = null;
+  const timer = setTimeout(() => { if (window.requestIdleCallback) idle = requestIdleCallback(go, { timeout: 2000 }); else go(); }, wait);
+  return () => { clearTimeout(timer); if (idle !== null) cancelIdleCallback(idle); };
+}
+
 const BETWEEN = 44;                                    // pixels: between two pages, so the next one's out of sight
 
 /**
  * Pages side by side, the one at `index` shown: it slides to the next or the one before, or is swiped there.
- * {at (where it is now, in pages), still (no slide is on), shown (the pages to have ready), swipe (for their box)}.
+ * {at (where it is now, in pages), still (no slide is on), near (the page it slides from), swipe (for their box)}.
  */
 function usePages(box, { index, count, go }, stuck) {
   const at = useMotionValue(index), from = useRef(null), calm = useReducedMotion();
@@ -57,11 +64,8 @@ function usePages(box, { index, count, go }, stuck) {
     return () => going.stop();
   }, [index, slide]);
 
-  // The ones beside it are ready before they're asked for; a new one only comes in once it's still, so
-  // nothing is drawn halfway through a slide. Far jumps (an arrow key held down) skip what's in between.
+  // Where it's sliding from, at most two pages away: far jumps (an arrow key held down) skip what's between.
   const near = Math.max(index - 2, Math.min(index + 2, settled));
-  const shown = [];
-  for (let i = Math.max(0, Math.min(index, near - 1)); i <= Math.min(count - 1, Math.max(index, near + 1)); i++) shown.push(i);
 
   const swipe = count > 1 && !stuck ? {
     onPan: (_, { offset }) => {
@@ -79,7 +83,7 @@ function usePages(box, { index, count, go }, stuck) {
       else slide(index);
     },
   } : {};
-  return { at, still: settled === index, shown, swipe };
+  return { at, still: settled === index, near, swipe };
 }
 
 /**
@@ -104,14 +108,34 @@ export default function SharePicture({ cards, name, text, facts, onEdit, format:
   const phone = useMemo(sharesFiles, []);
   const file = `${name}-${format}.png`;
   const [paste, setPaste] = useState(null);          // 'copied' | 'saved'
-  const { at, still, shown, swipe } = usePages(box, pages || { index: 0, count: 1 }, Boolean(paste));
+  const { at, still, near, swipe } = usePages(box, pages || { index: 0, count: 1 }, Boolean(paste));
   const track = useTransform(at, (a) => `translateX(calc(${-a * 100}% - ${a * BETWEEN}px))`);
   const here = pages ? pages.index : 0;
   useEffect(() => { setNote(''); setPaste(null); }, [name]);
+
+  // Only the card looked at is drawn at once. The others it's a tap or a swipe to (the months beside it,
+  // its other size) come after, one at a time, while nothing else is going on: ready before they're asked for.
+  const idOf = (i, f) => `${i} ${f}`;
+  const [ready, setReady] = useState([]);
+  const beside = pages ? [here + 1, here - 1].filter(i => i >= 0 && i < pages.count).map(i => idOf(i, format)) : [];
+  const wanted = [idOf(here, format), ...beside, ...cards.map(([f]) => idOf(here, f))];
+  const next = wanted.find(id => !ready.includes(id));
+  useEffect(() => {
+    if (!still || !next) return undefined;
+    const add = () => setReady(list => [...list.filter(id => wanted.includes(id)), next]);
+    if (next !== wanted[0]) return whenIdle(add, 250);
+    add();                                             // it's shown already: only to be kept
+    return undefined;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [still, next]);
+  const hurry = () => { if (beside.some(id => !ready.includes(id))) setReady(list => [...new Set([...list, ...beside])]); };
+  const passing = (i) => i >= Math.min(here, near) && i <= Math.max(here, near);
+  const shown = (pages ? Array.from({ length: pages.count }, (_, i) => i) : [0])
+    .map(i => [i, cards.map(([f]) => f).filter(f => ready.includes(idOf(i, f)) || (f === format && passing(i)))]).filter(([, sizes]) => sizes.length);
   // Drawn while it's looked at, so a tap shares at once: a phone only shares soon after the tap.
   const pictureOf = useCallback((f) => {
     const kept = pictures.current;
-    kept[f] ||= drawn(refs[f].current, SIZES[f]).catch((e) => { delete kept[f]; throw e; });
+    kept[f] ||= drawnCard(refs[f].current, SIZES[f]).catch((e) => { delete kept[f]; throw e; });
     return kept[f];
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -122,10 +146,10 @@ export default function SharePicture({ cards, name, text, facts, onEdit, format:
   useEffect(() => {
     if (!still) return undefined;
     let gone = false;
-    const later = setTimeout(async () => {
+    const stop = whenIdle(async () => {
       for (const f of ahead.split(',')) if (!gone) await pictureOf(f).catch(() => {});
-    }, pages ? 2200 : 1200);
-    return () => { gone = true; clearTimeout(later); };
+    }, 1500);
+    return () => { gone = true; stop(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pictureOf, facts, still, ahead]);
 
@@ -157,17 +181,17 @@ export default function SharePicture({ cards, name, text, facts, onEdit, format:
 
   return (
     <>
-      <motion.div className="sc-bar" {...rise(0.1)}>
+      <motion.div className={`sc-bar${pages ? ' sc-in' : ''}`} {...(pages ? {} : rise(0.1))}>
         <div className="sc-tabs" role="group" aria-label="Picture">
           {cards.map(([f]) => <button key={f} aria-pressed={format === f} onClick={() => pick(f)}>{f === 'post' ? <><XLogo /> Post</> : <><Instagram size={16} /> Story</>}</button>)}
         </div>
         {onEdit && <button className="sc-edit" onClick={() => { setPaste(null); setNote(''); onEdit(); }} aria-label="Edit your top 5"><Pencil size={15} /> Top 5</button>}
       </motion.div>
-      <motion.div ref={box} className={`sc-box${pages ? ' pages' : ''}`} {...pop(0.15)} {...swipe}>
+      <motion.div ref={box} className={`sc-box${pages ? ' pages sc-in' : ''}`} {...(pages ? { onPointerDown: hurry } : pop(0.15))} {...swipe}>
         <motion.div className="sc-track" style={{ transform: track }}>
-          {shown.map(i => (
+          {shown.map(([i, sizes]) => (
             <div key={i} className="sc-page" style={{ left: `calc(${i * 100}% + ${i * BETWEEN}px)` }} aria-hidden={i !== here}>
-              {(i === here ? cards : pages.cardsOf(i)).map(([f, card]) => (f === format || (i === here && still)) && (
+              {(i === here ? cards : pages.cardsOf(i)).map(([f, card]) => sizes.includes(f) && (
                 <div key={f} className={`sc-frame${f === format ? '' : ' away'}${paste ? ' blurred' : ''}`} style={place(f)} aria-hidden={f !== format || Boolean(paste)}>
                   {card(i === here ? refs[f] : null)}
                 </div>
@@ -188,7 +212,7 @@ export default function SharePicture({ cards, name, text, facts, onEdit, format:
         </AnimatePresence>
       </motion.div>
       <p className="sc-note" aria-live="polite">{note}</p>
-      <motion.div className="story-actions" {...rise(0.5)}>
+      <motion.div className={`story-actions${pages ? ' sc-in' : ''}`} {...(pages ? {} : rise(0.5))}>
         {phone ? (
           <>
             <button className="btn" onClick={act('share')}><Share2 size={16} /> Share</button>

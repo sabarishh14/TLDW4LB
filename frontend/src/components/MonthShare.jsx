@@ -4,26 +4,35 @@ import { ChevronLeft, ChevronRight, Clapperboard, Heart, Hourglass, Popcorn, Rep
 import { Foot, Glow, Head, Numbers, Pic } from './ShareCards.jsx';
 import SharePicture from './SharePicture.jsx';
 import TopEdit from './TopEdit.jsx';
-import { Fit, Stars } from './ui.jsx';
+import { Stars } from './ui.jsx';
 import { ending, plural } from '../lib/format.js';
-import { READS, diaryFit, fits, monthStats, monthsIn, shared } from '../lib/month.js';
+import { READS, WIDE, diaryFit, fits, monthName, monthStats, monthsIn, shared } from '../lib/month.js';
 import { lockScroll } from '../lib/scrollLock.js';
+import { fontsIn, fontsReady, linesOf, sized } from '../lib/text.js';
 import { PALETTES } from '../lib/themes.js';
 import { topOf } from '../lib/top.js';
 
 // A month on one picture, for the end of it: the film of the month, and the diary, every watch of it by
 // the day. What's only worth saying of a year stays in the year's story.
 
+/** A film's name, as big as fits: sized() in lib/text.js has what it takes. */
+function Name({ film, ...room }) {
+  const { text, size } = sized(film.name, room);
+  return <b className="fit" style={{ fontSize: size }}>{text}</b>;
+}
+
 /** The film of the month, and the rest of the top five, if any, beside it. */
 function Best({ f, width }) {
-  const [one, ...next] = f.top, row = Math.min(130, (width * 1.5 - 12 * (next.length - 1)) / next.length), title = Math.min(25, row * 0.4);
-  const words = (936 - width - 56) * 11 / 21 - 54 - row * 2 / 3;                           // the width left for a name beside its poster
+  const [one, ...next] = f.top, first = next.length ? (WIDE - width - 56) * 10 / 21 : WIDE - width - 36, biggest = next.length ? 46 : 64;
+  const row = Math.min(130, (width * 1.5 - 12 * (next.length - 1)) / next.length), title = Math.min(25, row * 0.4);
+  const words = (WIDE - width - 56) * 11 / 21 - 54 - row * 2 / 3;                          // the width left for a name beside its poster
   return (
     <div className={`sc-best${next.length ? '' : ' alone'}`} style={{ '--w': `${width}px`, '--row': `${row}px`, '--title': `${title}px` }}>
       <Pic film={one} size="w500" />
       <div className="sc-first">
         <span className="sc-badge gold">Film of the month</span>
-        <Fit max={next.length ? 46 : 64} lines={3}>{one.name}</Fit>
+        {/* Two lines if it doesn't have to be much smaller for that. */}
+        <Name film={one} width={first} max={biggest} min={11} lines={linesOf(one.name, first / (biggest * 0.8), 800) <= 2 ? 2 : 3} weight={800} />
         <Stars rating={one.rating} className="sc-stars" />
       </div>
       {next.length > 0 && (
@@ -35,7 +44,7 @@ function Best({ f, width }) {
               <div key={m.film_key}>
                 <span className="sc-n">{i + 2}</span>
                 <Pic film={m} />
-                <div className={lines === 1 ? 'one-line' : ''} style={{ '--title': `${size}px` }}><Fit max={size} min={size * 0.75} lines={lines} short={m.short} reads={Math.min(READS, size * 0.95)}>{m.name}</Fit><Stars rating={m.rating} className="sc-stars" /></div>
+                <div className={lines === 1 ? 'one-line' : ''} style={{ '--title': `${size}px` }}><Name film={m} width={words} max={size} min={size * 0.75} lines={lines} short={m.short} reads={Math.min(READS, size * 0.95)} /><Stars rating={m.rating} className="sc-stars" /></div>
               </div>
             );
           })}
@@ -46,7 +55,7 @@ function Best({ f, width }) {
 }
 
 /** Every watch: its day, the film, its stars, and whether it was in a theatre, on its first day, or again. */
-function Diary({ watches, fit: { across, row, gap, between, pad, lines, title, day, stars } }) {
+function Diary({ watches, fit: { across, row, gap, between, pad, words, lines, title, day, stars } }) {
   // Down each column, then the next; the first ones a film longer when they can't all be even.
   const each = Math.floor(watches.length / across), longer = watches.length % across, upTo = longer * (each + 1);
   const spot = (i) => (i < upTo ? [i % (each + 1), Math.floor(i / (each + 1))] : [(i - upTo) % each, longer + Math.floor((i - upTo) / each)]);
@@ -58,7 +67,7 @@ function Diary({ watches, fit: { across, row, gap, between, pad, lines, title, d
           <span className={`sc-day${watches[i - 1]?.day === w.day ? ' same' : ''}`}>{w.day}<small>{ending(w.day)}</small></span>
           <Pic film={w} />
           <div className={lines === 1 ? 'one-line' : ''}>
-            <Fit max={title} min={title * 0.75} lines={lines} short={w.short} reads={Math.min(READS, title * 0.95)}>{w.name}</Fit>
+            <Name film={w} width={words} max={title} min={title * 0.75} lines={lines} short={w.short} reads={Math.min(READS, title * 0.95)} />
             <small>
               <Stars rating={w.rating} className="sc-stars" />
               {w.liked && <Heart className="liked" aria-label="Liked" />}
@@ -98,9 +107,12 @@ function Films({ f }) {
 }
 
 const MonthCard = memo(forwardRef(function MonthCard({ f, format }, ref) {
+  // Names are sized by their letters: again once the font's in, if it wasn't.
+  const [inked, setInked] = useState(fontsIn);
+  useEffect(() => { if (!inked) fontsReady().then(() => setInked(true)); }, [inked]);
   return (
     <div ref={ref} className={`sc sc-${format} sc-month`}>
-      <Glow f={f} />
+      <Glow f={f} format={format} />
       <Head f={f} title={f.name} what={[f.user && `@${f.user}`, f.year].filter(Boolean).join(' · ')} />
       <Numbers f={f} />
       <Films f={f} />
@@ -136,7 +148,13 @@ export default function MonthShare({ start, entries, films, country, favourites,
       return known.get(m);
     };
   }, [entries, films, favourites, tops, fresh, country, username]);
-  const facts = factsFor(month);
+  // The page first, then what's on it: a tap is answered at once, however full the month.
+  const [opened, setOpened] = useState(false);
+  useEffect(() => {
+    let turn = requestAnimationFrame(() => { turn = requestAnimationFrame(() => setOpened(true)); });
+    return () => cancelAnimationFrame(turn);
+  }, []);
+  const facts = opened ? factsFor(month) : null;
   const cardsOf = (m) => ['story', 'post'].map(size => [size, ref => <MonthCard ref={ref} f={factsFor(m)} format={size} />]);
   const [editing, setEditing] = useState(false);
   const [format, setFormat] = useState('story');         // the month changes; Story or Post, as picked, stays
@@ -156,31 +174,31 @@ export default function MonthShare({ start, entries, films, country, favourites,
   });
   const palette = PALETTES[theme === 'lb' ? 'lb' : 'midnight'];
   const behind = palette[Number(month.slice(5)) % palette.length];
-  const one = facts.top[0];
-  const text = `My ${facts.name} in film: ${plural(facts.films, 'film', 'films')}${facts.hours ? `, ${plural(facts.hours, 'hour', 'hours')}` : ''}${facts.trips ? `, ${plural(facts.trips, 'theatre trip', 'theatre trips')}` : ''}.${one ? ` Film of the month: ${one.name}.` : ''}`;
+  const one = facts?.top[0];
+  const text = facts && `My ${facts.name} in film: ${plural(facts.films, 'film', 'films')}${facts.hours ? `, ${plural(facts.hours, 'hour', 'hours')}` : ''}${facts.trips ? `, ${plural(facts.trips, 'theatre trip', 'theatre trips')}` : ''}.${one ? ` Film of the month: ${one.name}.` : ''}`;
   return (
     <motion.div className="wrapped" role="dialog" aria-modal="true" aria-label="Share a month" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-      <motion.div className="story" initial={{ scale: 0.9, y: 30 }} animate={{ scale: 1, y: 0 }} transition={{ type: 'spring', stiffness: 220, damping: 24 }}>
+      <div className="story month-story">
         <AnimatePresence initial={false}>
           <motion.div key={behind} className="story-bg" style={{ background: behind }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0.99 }} transition={{ duration: 0.45 }} />
         </AnimatePresence>
         <div className="story-top month-top">
           <span className="month-pick">
             <button onClick={() => go(-1)} disabled={at <= 0} aria-label="The month before"><ChevronLeft size={18} /></button>
-            <b aria-live="polite">{facts.name} {facts.year}</b>
+            <b aria-live="polite">{monthName(month)} {month.slice(0, 4)}</b>
             <button onClick={() => go(1)} disabled={at >= months.length - 1} aria-label="The month after"><ChevronRight size={18} /></button>
           </span>
           <button ref={close} onClick={onClose} aria-label="Close"><X size={18} /></button>
         </div>
         <div className="slide month-slide">
-          <SharePicture name={`tldw-${month}`} text={text} facts={facts} format={format} onFormat={setFormat} onEdit={facts.pool.length > 1 ? () => setEditing(true) : null} cards={cardsOf(month)}
-            pages={{ index: at, count: months.length, go: (i) => setMonth(months[i]), cardsOf: (i) => cardsOf(months[i]) }} />
+          {facts && <SharePicture name={`tldw-${month}`} text={text} facts={facts} format={format} onFormat={setFormat} onEdit={facts.pool.length > 1 ? () => setEditing(true) : null} cards={cardsOf(month)}
+            pages={{ index: at, count: months.length, go: (i) => setMonth(months[i]), cardsOf: (i) => cardsOf(months[i]) }} />}
         </div>
         <AnimatePresence>
           {editing && <TopEdit key="edit" pool={facts.pool} topFor={(own, without) => topOf(facts.pool, { own, fresh: without, most: facts.most })} own={facts.own} fresh={fresh}
             crown="Film of the month" onDone={(made) => { setEditing(false); onTop(month, made); }} />}
         </AnimatePresence>
-      </motion.div>
+      </div>
     </motion.div>
   );
 }

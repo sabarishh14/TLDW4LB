@@ -80,6 +80,88 @@ export async function drawn(node, { width, height, scale = 1 }) {
   return blob;
 }
 
+// What a card takes from around it.
+const INHERITED = ['color', 'font-family', 'font-size', 'font-weight', 'font-style', 'letter-spacing', 'word-spacing', 'text-align', 'text-transform', 'white-space', '-webkit-font-smoothing'];
+
+/** The page's own styles that can be about these elements, as text: the ones for this screen, without its animations. */
+function stylesFor(root) {
+  const classes = new Set([root, ...root.querySelectorAll('*')].flatMap(el => [...el.classList])), css = [];
+  const add = (rules) => {
+    for (const rule of rules) {
+      if (rule.selectorText) {
+        const named = rule.selectorText.match(/\.[\w-]+/g);
+        if (!named || named.some(name => classes.has(name.slice(1)))) css.push(rule.cssText);
+      } else if (rule.type === CSSRule.MEDIA_RULE) {
+        if (matchMedia(rule.conditionText || rule.media.mediaText).matches) add(rule.cssRules);
+      } else if (rule.type === CSSRule.SUPPORTS_RULE) {
+        if (CSS.supports(rule.conditionText)) add(rule.cssRules);
+      }
+    }
+  };
+  for (const sheet of document.styleSheets) {
+    try { add(sheet.cssRules); } catch { /* another site's (the fonts'): not readable, and added apart */ }
+  }
+  return `${css.join('\n')}\n* { animation: none !important; transition: none !important; }`;
+}
+
+/** An address as a picture that's ready to be drawn. */
+const loaded = async (src) => {
+  const image = new Image();
+  image.src = src;
+  await image.decode();
+  return image;
+};
+
+/**
+ * A card (ShareCards.jsx) as a PNG, its size. Its elements go into a picture together with the page's
+ * styles, as they are: drawn() instead reads every style of every element, which on a full card holds a
+ * phone up for seconds. Where this fails, it's done that way.
+ */
+export async function drawnCard(node, size) {
+  if (!node) throw new Error('Nothing to draw yet');
+  try {
+    for (let i = 0; i < 30 && node.querySelector('[data-waiting]'); i++) await new Promise(go => setTimeout(go, 100));
+    const copy = node.cloneNode(true);
+    copy.style.visibility = 'visible';
+    await Promise.all([...copy.querySelectorAll('img')].map(async (img) => {
+      // Its own address again: one kept from showing the poster can't be read (see drawn).
+      const src = img.getAttribute('src') || '';
+      if (!src.startsWith('data:')) img.setAttribute('src', (src && await dataUrl(`${src}?card`)) || NOTHING);
+    }));
+    // What it's in, for the styles that go by that: there, but taking no part in the layout.
+    let root = copy;
+    for (let el = node.parentElement; el && el !== document.body; el = el.parentElement) {
+      const around = document.createElement('div');
+      around.className = el.className;
+      around.style.display = 'contents';
+      around.append(root);
+      root = around;
+    }
+    const page = document.createElement('div'), style = document.createElement('style'), around = getComputedStyle(document.body);
+    page.style.cssText = INHERITED.map(name => `${name}: ${around.getPropertyValue(name)}`).join('; ');
+    // As a share of each text's own size, which is how the page has it, not in pixels, which is how it's told.
+    page.style.lineHeight = String(parseFloat(around.lineHeight) / parseFloat(around.fontSize) || 'normal');
+    style.textContent = `${await fontCss()}\n${stylesFor(root)}`;
+    page.append(style, root);
+    const { width, height } = size;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" data-theme="${document.documentElement.dataset.theme || ''}">`
+      + `<foreignObject x="0" y="0" width="100%" height="100%">${new XMLSerializer().serializeToString(page)}</foreignObject></svg>`;
+    const address = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+    const canvas = Object.assign(document.createElement('canvas'), { width, height });
+    // Safari leaves the pictures out of the first one or two.
+    for (let n = SAFARI ? 3 : 1; n > 0; n--) {
+      const image = await loaded(address);
+      if (SAFARI) await new Promise(go => setTimeout(go, 80));
+      canvas.getContext('2d').drawImage(image, 0, 0, width, height);
+    }
+    const blob = await new Promise(done => canvas.toBlob(done, 'image/png'));
+    if (!blob) throw new Error('No picture');
+    return blob;
+  } catch {
+    return drawn(node, size);
+  }
+}
+
 /** Into the phone's share menu (Instagram, X, WhatsApp…). False if it can't take a picture. */
 export async function share(blob, name, text) {
   const files = [new File([blob], name, { type: 'image/png' })];

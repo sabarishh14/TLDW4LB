@@ -10,7 +10,7 @@ Too long. Did watch. Your Letterboxd diary, turned into stats and a year-in-film
 - **Your month, to post.** Any month on one picture, as an Instagram story or a post: the film of the month, your top five, and every watch, day by day, with its stars. The pencil changes the top five, here and on the year's: drag them into your order, swap one in, or leave out the rewatches.
 - **Three looks.** Letterboxd's own colours, Midnight (dark) and Matinee (light).
 
-No sign-up. Your diary stays in your browser (IndexedDB). Only usernames and film titles reach the server, to read the feed and look films up on TMDB. The one thing it can save is what you ask it to: the new watches in your public feed (film, day, stars, heart, rewatch; no reviews or tags). Settings deletes them, and they go by themselves after 60 days without a visit.
+No sign-up. Your diary stays in your browser (IndexedDB). Only usernames and film titles reach the server, to read the feed and look films up on TMDB. The one thing it can save is what you ask it to: the new watches in your public feed (film, day, stars, heart, rewatch; no reviews or tags). Settings deletes them, and they go by themselves after 60 days without a visit. Visits are counted by Vercel Web Analytics, without cookies.
 
 ## How it's built
 

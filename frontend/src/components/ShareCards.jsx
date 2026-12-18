@@ -1,7 +1,8 @@
-import { forwardRef } from 'react';
+import { forwardRef, useEffect, useState } from 'react';
 import { CalendarDays, Clapperboard, Flame, Hourglass, Popcorn, Star, Ticket } from 'lucide-react';
 import { Face } from './StatsMore.jsx';
 import { Fit, Logo, Stars } from './ui.jsx';
+import { glowNow, glowOf } from '../lib/glow.js';
 import { MONTHS_LONG, MONTHS_SHORT, peakIndex, plural, poster } from '../lib/format.js';
 import { placesIn, yearTop } from '../lib/top.js';
 
@@ -118,12 +119,19 @@ function Also({ f, room }) {
 
 export const Foot = ({ f }) => <div className="sc-foot"><span>Too long? Did watch.</span><b>{f.host}</b></div>;
 
-/** The first poster, big and blurred, behind it all. */
-export function Glow({ f }) {
-  const film = f.top[0] || f.reel[0];
+/** The first poster, big and blurred, behind it all. format: the card's, 'post' or 'story'. */
+export function Glow({ f, format }) {
+  const path = (f.top[0] || f.reel[0])?.poster_path;
+  const [, made] = useState(null);
+  const src = path && glowNow(path, SIZES[format]);
+  useEffect(() => {
+    let gone = false;
+    if (path && src === undefined) glowOf(path, SIZES[format]).then(is => !gone && made(is));
+    return () => { gone = true; };
+  }, [path, src, format]);
   return (
     <>
-      {film?.poster_path && <img className="sc-glow" src={poster(film.poster_path, 'w185')} alt="" />}
+      {path && src !== '' && <img className="sc-glow" src={src || undefined} data-waiting={src ? undefined : ''} alt="" />}
       <div className="sc-shade" />
     </>
   );
@@ -143,7 +151,7 @@ export const PostCard = forwardRef(function PostCard({ f, className = '' }, ref)
   const [one, ...rest] = f.top;
   return (
     <div ref={ref} className={`sc sc-post ${className}`}>
-      <Glow f={f} />
+      <Glow f={f} format="post" />
       <Head f={f} />
       {one ? (
         <div className="sc-body">
@@ -199,7 +207,7 @@ export const StoryCard = forwardRef(function StoryCard({ f, byMonth, className =
   const extras = f.extras.map(x => (x.id === 'month' ? { ...x, heights: byMonth.map(n => Math.max(6, (n / max) * 100)) } : x));
   return (
     <div ref={ref} className={`sc sc-story ${className}`}>
-      <Glow f={f} />
+      <Glow f={f} format="story" />
       <Head f={f} />
       {one ? (
         <div className="sc-body">

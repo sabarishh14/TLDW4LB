@@ -11,7 +11,7 @@ import { ConnectForm, ExportLink, ImportButton } from './Start.jsx';
 import Dunesday from './Dunesday.jsx';
 import { pollOn } from '../lib/poll.js';
 import { useStore } from '../store.jsx';
-import { plural, poster, releaseLabel } from '../lib/format.js';
+import { dayLabel, plural, poster, releaseLabel } from '../lib/format.js';
 import { monthName } from '../lib/month.js';
 import { countryLabel } from '../lib/region.js';
 
@@ -149,7 +149,7 @@ function Unmatched({ list, onRetry, onOpen }) {
 
 const KINDS = [['new', 'New', 'Films that came out that year, in theatres or online'], ['old', 'Old is gold', 'Older films you saw for the first time'], ['again', 'Rewatched', 'Films you had already seen before that year']];
 
-export default function StatsPage({ stats: d, year, country, years, setYear, onPlay, firstStory, calm, month, onMonth, onOpen, onFilter, unmatched, onRetry, hasFeedOnly, noUsername, syncing, toMark, onMark }) {
+export default function StatsPage({ stats: d, year, country, years, setYear, onPlay, firstStory, calm, month, onMonth, onOpen, onFilter, unmatched, onRetry, hasFeedOnly, noUsername, gap, onGapSeen, syncing, toMark, onMark }) {
   // The story is the thing to see. Till it's been played once, its button pops as you land and says
   // what it's for, and once it's scrolled away a smaller one waits at the foot of the screen.
   const { notice } = useStore();
@@ -233,10 +233,23 @@ export default function StatsPage({ stats: d, year, country, years, setYear, onP
           {hasFeedOnly && (
             <Reveal className="stats-section">
               <div className="unmatched feed-only">
-                <span>Your feed only brings your latest ~50 watches, without tags. <b>Import your export</b> for your whole history.</span>
+                <span>Your feed only brings your last 10 films, without tags. <b>Import your export</b> for your whole history.</span>
                 <div className="row">
                   <ExportLink button>Download export</ExportLink>
                   <ImportButton />
+                </div>
+              </div>
+            </Reveal>
+          )}
+
+          {gap && !hasFeedOnly && (
+            <Reveal className="stats-section">
+              <div className="unmatched gap-note">
+                <span><b>Some films may be missing</b> from before {dayLabel(gap.slice(0, 10))}. Letterboxd only shows us your last 10, and you'd logged more since we last looked. A fresh export fills them in.</span>
+                <div className="row">
+                  <ExportLink button>Download export</ExportLink>
+                  <ImportButton />
+                  <button className="btn btn-ghost btn-sm" onClick={onGapSeen}>Dismiss</button>
                 </div>
               </div>
             </Reveal>

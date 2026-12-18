@@ -2,7 +2,8 @@
  * The backend (a Hugging Face Space, backend/): the two things a browser can't
  * do. Only a username, or film titles and years, are ever sent, and the country
  * the time zone says (Leo, 2023, is a different film in India). And a film
- * picked by hand for a title, shared so the next person gets it right.
+ * picked by hand for a title, shared so the next person gets it right. For those
+ * who ask, it also saves the new watches in their public feed between visits.
  */
 import { askedBy } from './diary.js';
 import { homeCountry } from './region.js';
@@ -26,7 +27,8 @@ async function call(path, options = {}) {
 
 const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
-/** Wakes the Space (a free one sleeps) so the first real call is quick. Says which way it matches titles: {match}. */
+/** Wakes the Space (a free one sleeps) so the first real call is quick. Says which way it matches titles and
+ *  what it can do: {match, facts, keeps}. */
 export const ping = () => call('/v1/health').catch(() => null);
 
 /** Films TMDB finds for a name, to pick the right one by hand. */
@@ -47,6 +49,17 @@ export const pollVote = (me, side) => call('/v1/poll', { method: 'POST', body: J
 
 /** A member's latest diary entries from their public feed. */
 export const fetchFeed = (username) => call(`/v1/rss/${encodeURIComponent(username.trim())}`);
+
+/** The same for someone who has their new watches saved on the server (backend diary.py), with the ones
+ *  it saved since: {entries, kept, saved, count, gap}. me: this browser's code; keep: start it now.
+ *  kept is false if nothing's saved for this browser (any more). */
+export const fetchSaved = (username, me, keep = false) => call('/v1/diary', { method: 'POST', body: JSON.stringify({ username, me, keep }) });
+
+/** Has everything the server saved for a member deleted. */
+export const forgetSaved = (username, me) => call('/v1/diary/forget', { method: 'POST', body: JSON.stringify({ username, me }) });
+
+/** A random code for this browser, so the server knows it again without knowing whose it is. */
+export const newCode = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
 
 /** One batch's answers, tried again a few times if the server couldn't give them. */
 async function matchBatch(batch, fresh) {

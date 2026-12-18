@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import JSZip from 'jszip';
 import { parseCsv } from './csv.js';
 import { readExport, readList, isTheatreTag, usernameOf, ExportError } from './letterboxdExport.js';
-import { byTitle, dropGone, filmKeyOf, firstWatches, listYear, listsToAsk, looksTheatre, theatreFromLists, isFirstDay, isNewIn, isSeries, isTheatre, mergeWatches, oneFilmEach, outdatedFilms, theatreUnknown, titleMatched, unmatchedFilms, wasShowing } from './diary.js';
+import { byTitle, dropGone, fillsGap, filmKeyOf, firstWatches, gapBefore, gapNow, listYear, listsToAsk, looksTheatre, theatreFromLists, isFirstDay, isNewIn, isSeries, isTheatre, mergeWatches, oneFilmEach, outdatedFilms, theatreUnknown, titleMatched, unmatchedFilms, wasShowing } from './diary.js';
 import { flipPlan } from './flipbook.js';
 import { diaryFit, monthStats, monthToShow, monthsIn, shared } from './month.js';
 import { placesIn, topOf, yearTop } from './top.js';
@@ -614,6 +614,31 @@ test('a film seen twice in a day is two watches, in the feed and the export alik
   const both = mergeWatches(entries, [before], 'rss').entries;
   assert.deepEqual(dropGone(both, [first, before]).removed, [entries[1].id]);
   assert.deepEqual(dropGone(both, [second, first, before]).removed, []);
+});
+
+test('a gap: a full feed with nothing in it known here, until an export made since fills it', () => {
+  const log = (n, more = {}) => ({ title: `Film ${n}`, year: '2026', date: `2026-12-${String(n).padStart(2, '0')}`, log: String(n), logged: `2026-12-${String(n).padStart(2, '0')}T20:00:00Z`, tags: [], ...more });
+  const feed = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => log(to - i));
+  const { entries } = mergeWatches([], feed(1, 5), 'rss');
+  assert.equal(gapBefore(entries, feed(7, 16)), '2026-12-07T20:00:00Z');                 // 6 was never seen
+  assert.equal(gapBefore(entries, feed(5, 14)), null);                                    // it reaches one from before
+  assert.equal(gapBefore(entries, [...feed(5, 6), ...feed(7, 16)]), null);                // what the server saved does
+  assert.equal(gapBefore(entries, feed(7, 12)), null);                                    // not full: that's all there is
+  assert.equal(gapBefore([], feed(7, 16)), null);
+  const fromExport = mergeWatches([], [{ ...log(7), log: undefined, logged: undefined }], 'export').entries;
+  assert.equal(gapBefore(fromExport, feed(7, 16)), null);                                 // the export has no log numbers: by film and day
+  // Told of until it's filled or dismissed, and a later one after that. What the server saved can fill it.
+  const all = mergeWatches(entries, feed(7, 16), 'rss').entries, told = { gap: '2026-12-07T20:00:00Z' };
+  assert.equal(gapNow({}, entries, [], feed(7, 16)), told.gap);
+  assert.equal(gapNow(told, all, [], feed(8, 17)), told.gap);
+  assert.equal(gapNow({ gap: null, gapDone: told.gap }, all, [], feed(8, 17), told.gap), null);
+  assert.equal(gapNow({ gap: null, gapDone: told.gap }, all, [], feed(18, 27)), '2026-12-18T20:00:00Z');
+  assert.equal(gapNow(told, all, feed(4, 7), feed(8, 17)), null);
+  assert.equal(gapNow(told, all, feed(6, 7), feed(8, 17)), '2026-12-06T20:00:00Z');        // only some of the way back
+  // An export from before the gap doesn't fill it; one made since has the feed's watches too.
+  const now = mergeWatches(entries, feed(7, 16), 'rss').entries, gap = '2026-12-07T20:00:00Z';
+  const exported = (from, to) => mergeWatches(now, feed(from, to).map(w => ({ ...w, log: undefined, logged: undefined })), 'export').entries;
+  assert.deepEqual([fillsGap(now, gap), fillsGap(exported(1, 5), gap), fillsGap(exported(1, 9), gap)], [false, false, true]);
 });
 
 const THEATRE_LIST = `Letterboxd list export v7

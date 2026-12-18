@@ -2,6 +2,7 @@
 
   wrapped/api.py         the JSON API the website calls, under /v1
   wrapped/letterboxd.py  reads a member's public Letterboxd feed (their latest diary entries)
+  wrapped/diary.py       saves the new watches of members who asked for it, reading their feeds twice a day
   wrapped/tmdb.py        matches films to TMDB, with a small cache of film facts
   wrapped/fixes.py       fixes people make by hand, shared once enough of them agree
   wrapped/usage.py       how much the site's used, day by day
@@ -13,7 +14,7 @@ every stat in the visitor's own browser.
 """
 import gradio as gr
 
-from wrapped import storage
+from wrapped import diary, storage
 from wrapped.api import register as register_api
 from wrapped.config import APP_NAME
 from wrapped.home import register as register_home
@@ -43,4 +44,5 @@ demo.launch(server_name="0.0.0.0", server_port=7860, prevent_thread_lock=True, s
 register_api(demo.app)
 register_home(demo.app)
 storage.start()
+diary.start()
 demo.block_thread()

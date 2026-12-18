@@ -1,6 +1,7 @@
 /**
  * The visitor's data, kept in this browser only (IndexedDB): the diary, the
- * films TMDB matched, and settings. Nothing is sent anywhere to be stored.
+ * films TMDB matched, and settings. Nothing here is sent anywhere to be stored. (The server keeps
+ * the new watches in someone's public feed only if they ask for it: lib/api.js, fetchSaved.)
  * Where IndexedDB is blocked (some private windows), it lives in memory for
  * the visit, and `persistent` says so.
  */

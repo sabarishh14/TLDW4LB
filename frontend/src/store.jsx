@@ -4,9 +4,9 @@
  * marks, theme, clearing).
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { fetchFeed, matchFilms, ping, shareFix } from './lib/api.js';
+import { fetchFeed, fetchSaved, forgetSaved, matchFilms, newCode, ping, shareFix } from './lib/api.js';
 import { clearAll, load, persistent, save } from './lib/db.js';
-import { byTitle, dropGone, isTheatre, mergeWatches, outdatedFilms, titleMatched, unionTags, unmatchedFilms } from './lib/diary.js';
+import { byTitle, dropGone, fillsGap, gapBefore, gapNow, isTheatre, mergeWatches, outdatedFilms, titleMatched, unionTags, unmatchedFilms } from './lib/diary.js';
 import { ExportError, readExport, usernameOf } from './lib/letterboxdExport.js';
 import { untangle } from './lib/settings.js';
 import { themeOf } from './lib/themes.js';
@@ -45,6 +45,7 @@ export function StoreProvider({ children }) {
   const [notice, setNotice] = useState(null);     // {tone, text}
   const [fresh, setFresh] = useState([]);           // ids of the watches the last sync brought in
   const [lists, setLists] = useState(null);         // the lists the last import had, till asked about (App)
+  const [canKeep, setCanKeep] = useState(false);    // whether the server can save new watches between visits
   const state = useRef({ entries: [], films: {} });
   const server = useRef(null);                    // what the server said when the page opened (a promise)
 
@@ -57,6 +58,7 @@ export function StoreProvider({ children }) {
       setReady(true);
     })();
     server.current = ping();
+    server.current.then(said => setCanKeep(Boolean(said?.keeps)));
   }, []);
 
   // A notice says its piece and goes (a problem stays a little longer).
@@ -131,7 +133,7 @@ export function StoreProvider({ children }) {
       }
       const { entries: history } = mergeWatches(state.current.entries, exported.watches, 'export');
       const { entries: next } = mergeWatches(history, feed, 'rss');
-      updateSettings({ username: name, lastSync: feedProblem || !name ? null : Date.now(), ...(exported.favourites?.length && { topFour: exported.favourites }) });
+      updateSettings({ username: name, lastSync: feedProblem || !name ? null : Date.now(), gap: gapBefore(history, feed), ...(exported.favourites?.length && { topFour: exported.favourites }) });
       setWatched(exported.watched);
       await save('watched', exported.watched);
       await keepEntries(next);
@@ -156,6 +158,7 @@ export function StoreProvider({ children }) {
       const first = !state.current.entries.length;
       if (favourites.length) updateSettings({ topFour: favourites });
       const { entries: next, added, updated } = mergeWatches(state.current.entries, watches, 'export');
+      if (settings.gap && fillsGap(next, settings.gap)) updateSettings({ gap: null, gapDone: settings.gap });
       await keepEntries(next);
       setWatched(onlyWatched);
       await save('watched', onlyWatched);
@@ -174,21 +177,33 @@ export function StoreProvider({ children }) {
     } finally {
       setBusy(null);
     }
-  }, [keepEntries, lookUp, noteMatched, updateSettings]);
+  }, [settings.gap, keepEntries, lookUp, noteMatched, updateSettings]);
 
-  const sync = useCallback(async (username, { quiet = false } = {}) => {
+  /** The latest watches: the feed's, and for someone who has them saved on the server (settings.keep:
+   *  {name, me, count, at}), the ones saved since the last visit. keep: start saving them now. */
+  const sync = useCallback(async (username, { quiet = false, keep = false } = {}) => {
     const name = usernameOf(username ?? settings.username);
     if (!name) return false;
     setBusy({ kind: 'sync', label: `Reading @${name}'s diary`, quiet });
     if (!quiet) setNotice(null);
     try {
-      const { entries: feed } = await fetchFeed(name);
-      const first = !state.current.entries.length, before = new Set(state.current.entries.map(e => e.id));
-      const { entries: merged, added, updated, moved } = mergeWatches(state.current.entries, feed, 'rss');
+      const keeper = keep ? { name, me: newCode() } : settings.keep?.name === name ? settings.keep : null;
+      const { entries: feed, saved = [], kept: keeping, count, gap: since } = await (keeper ? fetchSaved(name, keeper.me, keep) : fetchFeed(name));
+      if (keep && !keeping) throw new Error('Daily saving is full right now. You can try again later in Settings.');
+      const had = state.current.entries, logs = new Set(had.map(e => e.log).filter(Boolean));
+      const first = !had.length, before = new Set(had.map(e => e.id));
+      // The saved ones only bring in what isn't here: the feed, after them, has the last word.
+      const older = mergeWatches(had, saved.filter(w => !logs.has(w.log)), 'rss');
+      const latest = mergeWatches(older.entries, feed, 'rss');
+      const added = older.added + latest.added, updated = older.updated + latest.updated, moved = latest.moved;
       // Deleted on Letterboxd since: gone here too.
-      const { entries: next, removed } = dropGone(merged, feed);
+      const { entries: next, removed } = dropGone(latest.entries, feed);
       await keepEntries(next);
-      updateSettings({ username: name, lastSync: Date.now() });
+      updateSettings({
+        username: name, lastSync: Date.now(), gap: gapNow(settings, had, saved, feed, since), ...(keep && { keepAsked: name }),
+        // Deleted from another browser, or after two months away: off here too, and asked about again.
+        ...(keeper && (keeping ? { keep: { ...keeper, count, at: Date.now() } } : { keep: null, keepAsked: null })),
+      });
       const problem = await lookUp(quiet ? 'Finding new films' : 'Finding your films', quiet);
       if (first) await noteMatched();
       // Something new since the last sync: the app asks which of them were in a theatre.
@@ -202,7 +217,8 @@ export function StoreProvider({ children }) {
       const watches = (n) => (n === 1 ? 'watch' : 'watches');
       const news = [added && `${added} new ${watches(added)}`, moved.length && `${moved.length} ${watches(moved.length)} changed`,
         removed.length && `${removed.length} ${watches(removed.length)} deleted`].filter(Boolean);
-      const said = news.length ? `${news.join(', ')} on Letterboxd` : updated ? `Up to date (${updated} filled in)` : 'Up to date';
+      const said = keep ? `Your new watches are saved every day from now on${news.length ? `. ${news.join(', ')}` : ''}`
+        : news.length ? `${news.join(', ')} on Letterboxd` : updated ? `Up to date (${updated} filled in)` : 'Up to date';
       if (problem && !quiet) setNotice({ tone: 'bad', text: `${said}, but posters didn't load. ${problem}` });
       else if (!quiet || news.length) setNotice({ tone: 'good', text: `${said}.` });
       return true;
@@ -213,7 +229,28 @@ export function StoreProvider({ children }) {
       // A quiet sync clears only its own progress, never an import started meanwhile.
       setBusy(b => (quiet && !b?.quiet ? b : null));
     }
-  }, [settings.username, keepEntries, lookUp, noteMatched, updateSettings]);
+  }, [settings.username, settings.keep, settings.gap, settings.gapDone, keepEntries, lookUp, noteMatched, updateSettings]);
+
+  const startKeeping = useCallback(() => sync(undefined, { keep: true }), [sync]);
+
+  /** Has the server delete what it saved, and stop. False if it couldn't be reached: then nothing's
+   *  changed, as only this browser's code can ask for it. */
+  const stopKeeping = useCallback(async () => {
+    if (!settings.keep) return true;
+    try {
+      await forgetSaved(settings.keep.name, settings.keep.me);
+    } catch (e) {
+      setNotice({ tone: 'bad', text: `What the server saved couldn't be deleted, so nothing was changed. ${e.message}` });
+      return false;
+    }
+    updateSettings({ keep: null });
+    setNotice({ tone: 'good', text: 'Daily saving is off, and what was saved is deleted.' });
+    return true;
+  }, [settings.keep, updateSettings]);
+
+  /** "No thanks" to saving them: not asked again for this username. */
+  const declineKeeping = useCallback(() => updateSettings({ keepAsked: settings.username }), [settings.username, updateSettings]);
+  const closeGap = useCallback(() => updateSettings({ gap: null, gapDone: settings.gap }), [settings.gap, updateSettings]);
 
   /** Films matched by title before matching got better are looked up once more, in the
    *  background. A pick made by hand stands, even one made while this runs. */
@@ -369,22 +406,28 @@ export function StoreProvider({ children }) {
   const seenFresh = useCallback(() => setFresh([]), []);
   const seenLists = useCallback(() => setLists(null), []);
 
-  const forgetUsername = useCallback(() => updateSettings({ username: '', lastSync: null }), [updateSettings]);
+  const forgetUsername = useCallback(async () => {
+    if (await stopKeeping()) updateSettings({ username: '', lastSync: null });
+  }, [stopKeeping, updateSettings]);
 
   const wipe = useCallback(async () => {
+    const saved = Boolean(settings.keep);
+    if (!(await stopKeeping())) return;
     await clearAll();
     state.current = { entries: [], films: {} };
     setEntries([]); setFilms({}); setWatched([]);
     setSettings({ ...DEFAULT_SETTINGS, theme: settings.theme });
     await save('settings', { ...DEFAULT_SETTINGS, theme: settings.theme });
-    setNotice({ tone: 'good', text: 'Everything was cleared from this browser.' });
-  }, [settings.theme]);
+    setNotice({ tone: 'good', text: `Everything was cleared from this browser${saved ? ' and our server' : ''}.` });
+  }, [settings.theme, settings.keep, stopKeeping]);
 
   const value = useMemo(() => ({
     ready, fresh, seenFresh, entries, films, watched, settings, busy, notice, persistent,
     setUp, importFile, sync, retryUnmatched, rematch, leaveOut, putBack, setTheatre, answerTheatre, updateSettings, forgetUsername, wipe, lists, seenLists,
+    canKeep, startKeeping, stopKeeping, declineKeeping, closeGap,
     dismissNotice: () => setNotice(null),
-  }), [ready, fresh, seenFresh, entries, films, watched, settings, busy, notice, setUp, importFile, sync, retryUnmatched, rematch, leaveOut, putBack, setTheatre, answerTheatre, updateSettings, forgetUsername, wipe, lists, seenLists]);
+  }), [ready, fresh, seenFresh, entries, films, watched, settings, busy, notice, setUp, importFile, sync, retryUnmatched, rematch, leaveOut, putBack, setTheatre, answerTheatre, updateSettings, forgetUsername, wipe, lists, seenLists,
+    canKeep, startKeeping, stopKeeping, declineKeeping, closeGap]);
 
   return <Store.Provider value={value}>{children}</Store.Provider>;
 }

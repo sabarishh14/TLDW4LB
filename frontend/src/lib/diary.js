@@ -191,6 +191,32 @@ export function dropGone(entries, feed) {
   return { entries: entries.filter(e => !gone.has(e.id)), removed };
 }
 
+const FEED_HOLDS = 10;             // films: all Letterboxd keeps in a feed
+
+/** Whether watches may be missing between the diary and what's coming in: there's as much of it as a feed
+ *  holds, and not one of them is here already, so more may have been logged in between. Gives when the
+ *  oldest of them was logged (which names the gap), or null. */
+export function gapBefore(entries, incoming) {
+  const items = (incoming || []).filter(w => w && w.title);
+  if (!entries.length || items.length < FEED_HOLDS || items.some(w => !w.logged)) return null;
+  const logs = new Set(entries.map(e => e.log).filter(Boolean)), days = new Set(entries.map(e => entryIdOf(e.filmKey, e.date)));
+  if (items.some(w => logs.has(w.log) || days.has(entryIdOf(filmKeyOf(w.title, w.year), w.date)))) return null;
+  return items.map(w => w.logged).sort()[0];
+}
+
+/** The gap to tell of after a sync, or null. had: the diary before it; saved, feed: what came in; since: the
+ *  last gap the server saw. {gap, gapDone}: the one told of already, and the last one filled or dismissed. */
+export function gapNow({ gap = null, gapDone = '' }, had, saved, feed, since) {
+  // What the server saved can reach back past a gap seen without it: looked at again, as if what came
+  // after it weren't here yet.
+  const again = Boolean(gap && saved.length);
+  const found = gapBefore(again ? had.filter(e => !(e.logged >= gap)) : had, [...saved, ...feed]);
+  return [found, since, again ? null : gap].filter(at => at && at > (gapDone || '')).sort().at(-1) || null;
+}
+
+/** Whether an export fills a gap: it has a watch logged after it, so it was made since. */
+export const fillsGap = (entries, gap) => entries.some(e => e.source === 'export' && e.logged >= gap);
+
 /** Each film the diary names, to look up: [{key, title, year, tmdb_id?, media?, own?}]. The feed
  *  gives the TMDB id, the export doesn't, so one watch from the feed settles it for all of them. */
 function filmsNamed(entries) {

@@ -15,6 +15,7 @@ import Settings from './components/Settings.jsx';
 import Intro from './components/Intro.jsx';
 import TheatreAsk from './components/TheatreAsk.jsx';
 import ListAsk from './components/ListAsk.jsx';
+import KeepAsk from './components/KeepAsk.jsx';
 // The story (and its book, share pictures and face-off) is the biggest part of the app, and only
 // needed once Play is tapped: it comes separately, fetched in the background once the stats show.
 const loadWrapped = () => import('./components/Wrapped.jsx');
@@ -31,7 +32,7 @@ const pageMotion = {
 };
 
 export default function App() {
-  const { ready, entries: all, films, settings, busy, fresh, seenFresh, lists, seenLists, setTheatre, answerTheatre, retryUnmatched, updateSettings } = useStore();
+  const { ready, entries: all, films, settings, busy, fresh, seenFresh, lists, seenLists, setTheatre, answerTheatre, retryUnmatched, updateSettings, canKeep, startKeeping, declineKeeping, closeGap } = useStore();
   // Series (Letterboxd lists some miniseries) are kept, but nothing counts or shows them.
   const entries = useMemo(() => oneFilmEach(all.filter(e => !isSeries(films[e.filmKey])), films), [all, films]);
   const [page, setPage] = useState('stats');
@@ -68,6 +69,7 @@ export default function App() {
   // tags.) It waits until nothing else is open. Mark visits shows the year's watches any time.
   const unknown = useMemo(() => theatreUnknown(entries), [entries]);
   const [asking, setAsking] = useState(null);       // {list, mark, suggest}
+  const [keeping, setKeeping] = useState('');       // '' | 'ask' | 'asked' (this visit): saving new watches, below
   // After an import: is one of its lists the films seen in theatres? Once it's done and nothing's open.
   // The lists ticked pick their watches on the theatre sheet, to check before they're saved.
   const askLists = useMemo(() => (lists ? listsToAsk(lists, entries, settings) : null), [lists, entries, settings]);
@@ -84,11 +86,20 @@ export default function App() {
     if (list.length) setAsking({ list, mark: from, suggest: { ids: suggest, title: 'Picked from your list' } });
   };
   useEffect(() => {
-    if (!fresh.length || intro || asking || listing || openFilm || settingsOpen || playing || sharedMonth) return;
+    if (!fresh.length || intro || asking || listing || keeping === 'ask' || openFilm || settingsOpen || playing || sharedMonth) return;
     const ids = new Set(fresh), list = unknown.filter(e => ids.has(e.id));
     seenFresh();
     if (list.length) setAsking({ list });
-  }, [fresh, intro, asking, listing, openFilm, settingsOpen, playing, sharedMonth, unknown, seenFresh]);
+  }, [fresh, intro, asking, listing, keeping, openFilm, settingsOpen, playing, sharedMonth, unknown, seenFresh]);
+  // Once for a username: may the server save its new watches between visits? After anything else there is
+  // to ask, and a moment on the page. If turning it on doesn't go through, it's asked the next visit.
+  const mayKeep = canKeep && hasData && !!settings.username && !settings.keep && settings.keepAsked !== settings.username
+    && !keeping && !busy && !lists && !fresh.length && !intro && !asking && !openFilm && !settingsOpen && !playing && !sharedMonth;
+  useEffect(() => {
+    if (!mayKeep) return undefined;
+    const soon = setTimeout(() => setKeeping('ask'), 1500);
+    return () => clearTimeout(soon);
+  }, [mayKeep]);
   // The story's button stands out till the story's been played once.
   const playStory = () => { setPlaying(true); if (!settings.storyPlayed) updateSettings({ storyPlayed: true }); };
   // The face-off's word on a year's top five, or what was changed by hand on a picture: the later one.
@@ -127,9 +138,10 @@ export default function App() {
             </motion.div>
           ) : (
             <motion.div key="stats" {...pageMotion}>
-              <StatsPage stats={stats} year={shownYear} country={COUNTRY} years={years} setYear={setYear} onPlay={playStory} firstStory={!settings.storyPlayed} calm={intro || listing || !!asking || !!openFilm || settingsOpen || playing || !!sharedMonth}
+              <StatsPage stats={stats} year={shownYear} country={COUNTRY} years={years} setYear={setYear} onPlay={playStory} firstStory={!settings.storyPlayed} calm={intro || listing || keeping === 'ask' || !!asking || !!openFilm || settingsOpen || playing || !!sharedMonth}
                 month={month} onMonth={setSharedMonth}
                 onOpen={setOpenFilm} onFilter={showFilms} unmatched={busy ? [] : unmatched} onRetry={retryUnmatched} hasFeedOnly={hasFeedOnly} noUsername={!settings.username}
+                gap={settings.gap} onGapSeen={closeGap}
                 syncing={busy?.quiet ? busy : null} toMark={unknown.filter(inYear).length} onMark={markVisits} />
             </motion.div>
           )}
@@ -146,6 +158,9 @@ export default function App() {
       <AnimatePresence>
         {asking && <TheatreAsk key="theatre" entries={asking.list} mark={asking.mark} suggest={asking.suggest} films={films} country={COUNTRY}
           diary={entries} onSave={(picked, shown, tags) => { setAsking(null); answerTheatre(picked, shown, tags); }} onClose={() => setAsking(null)} />}
+      </AnimatePresence>
+      <AnimatePresence>
+        {keeping === 'ask' && <KeepAsk key="keep" username={settings.username} onYes={() => { setKeeping('asked'); startKeeping(); }} onNo={() => { setKeeping('asked'); declineKeeping(); }} />}
       </AnimatePresence>
       <AnimatePresence>{settingsOpen && <Settings key="settings" onClose={() => setSettingsOpen(false)} />}</AnimatePresence>
       {intro && <Intro entries={entries} films={films} favourites={settings.topFour} onDone={endIntro} />}

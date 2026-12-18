@@ -1,0 +1,28 @@
+name: Read the saved diaries' feeds
+
+# Members who asked for it have their new watches saved: the Space reads their Letterboxd feeds twice a
+# day (backend/wrapped/diary.py). It does that by itself while it's awake, but with no visitors for 48
+# hours it goes to sleep. This wakes it, and nothing more: it then reads the feeds that are due.
+# (GitHub pauses a schedule after 60 days with no commits: the Actions tab turns it back on.)
+on:
+  schedule:
+    - cron: '17 3,15 * * *'      # 8:47 in the morning and evening in India
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  wake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Wake the Space
+        # A sleeping Space takes a few minutes to start: asked again until it answers.
+        run: |
+          for try in $(seq 1 24); do
+            if curl -fsS --max-time 30 https://sabarishhh14-tldw4lb.hf.space/v1/awake | grep -q '"ok"'; then
+              echo "Awake."; exit 0
+            fi
+            sleep 20
+          done
+          echo "The Space never answered."; exit 1

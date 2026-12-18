@@ -261,6 +261,7 @@
 .unmatched-list button:hover { border-color: rgba(var(--accent-rgb), 0.6); }
 .unmatched-list span { color: var(--text2); font-weight: 400; }
 .unmatched b { color: var(--text); }
+.gap-note { border-color: rgba(255, 128, 0, 0.55); }
 .connect-now form { flex: 0 1 380px; min-width: 0; }
 
 /* ── Films ─────────────────────────────────────────────────────────────── */
@@ -633,6 +634,13 @@ button.tag-chip:hover:not(:disabled) { border-color: rgba(247, 213, 107, 0.6); }
 .list-name small { color: var(--text2); font-size: 0.78rem; }
 .list-hint { flex: none; padding: 0.15rem 0.55rem; border-radius: 999px; background: rgba(247, 213, 107, 0.14); color: #f7d56b; font-size: 0.72rem; font-weight: 700; }
 [data-theme="matinee"] .list-hint { color: #8a6a10; }
+.modal.keep-ask { max-width: 480px; }
+.keep-ask .ask-foot { flex-wrap: wrap; }
+.keep-ask .ask-foot .btn { flex: 1 0 auto; }
+.keep-body { display: flex; flex-direction: column; gap: 0.75rem; padding: 0 1.5rem 1.35rem; overflow: auto; font-size: 0.98rem; line-height: 1.5; color: var(--text3); }
+.keep-body b { color: var(--text); }
+.keep-set { display: flex; flex-direction: column; gap: 0.6rem; padding: 0.9rem 1rem; border: 1px solid var(--border2); border-radius: 14px; background: var(--bg2); }
+.keep-set.on .kv b { color: var(--accent); }
 .ask-foot .btn-primary:disabled { opacity: 0.5; cursor: default; }
 /* A message would cover the buttons, so it waits until the cards are gone. */
 body:has(.ask) .toast { visibility: hidden; }

@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Download, RefreshCw, Trash2, X } from 'lucide-react';
+import { CalendarCheck, Download, RefreshCw, Trash2, X } from 'lucide-react';
 import { useStore } from '../store.jsx';
 import { ConnectForm, ExportLink, ImportDrop } from './Start.jsx';
+import { WHAT_IS_SAVED } from './KeepAsk.jsx';
 import { isSeries } from '../lib/diary.js';
+import { plural } from '../lib/format.js';
 import { THEMES } from '../lib/themes.js';
 
 const ago = (ms) => {
@@ -15,7 +17,8 @@ const ago = (ms) => {
 };
 
 export default function Settings({ onClose }) {
-  const { settings, updateSettings, entries, films, watched, sync, busy, forgetUsername, wipe, persistent, putBack } = useStore();
+  const { settings, updateSettings, entries, films, watched, sync, busy, forgetUsername, wipe, persistent, putBack, canKeep, startKeeping, stopKeeping } = useStore();
+  const [stopping, setStopping] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const filmKeys = new Set(entries.map(e => e.filmKey));
   const matched = [...filmKeys].filter(k => films[k]).length;
@@ -61,7 +64,24 @@ export default function Settings({ onClose }) {
                 <button className="btn btn-ghost btn-sm" disabled={!!busy} onClick={() => sync()}><RefreshCw size={14} className={busy?.kind === 'sync' ? 'spin' : ''} /> Sync now</button>
                 <button className="btn btn-ghost btn-sm" onClick={forgetUsername}>Disconnect</button>
               </div>
-              <p className="muted small">Syncs bring in your latest ~50 diary entries. Letterboxd's feed has no tags, so mark theatre watches here or re-import.</p>
+              <p className="muted small">Letterboxd's feed has your last 10 films, without tags, so mark theatre watches here or re-import.</p>
+              {settings.keep ? (
+                <div className="keep-set on">
+                  <div className="kv"><span>New watches saved daily</span><b>On</b></div>
+                  <p className="muted small">Your feed is checked twice a day. {plural(settings.keep.count, 'watch', 'watches')} saved so far. {WHAT_IS_SAVED} It's all deleted after 60 days without a visit.</p>
+                  <div className="row">
+                    <button className="btn btn-danger btn-sm" disabled={!!busy || stopping} onClick={async () => { setStopping(true); await stopKeeping(); setStopping(false); }}><Trash2 size={14} /> Stop and delete what's saved</button>
+                  </div>
+                </div>
+              ) : canKeep && (
+                <div className="keep-set">
+                  <div className="kv"><span>New watches saved daily</span><b>Off</b></div>
+                  <p className="muted small">Log more than 10 films between visits and some go missing. Turn this on and we check your feed twice a day. {WHAT_IS_SAVED}</p>
+                  <div className="row">
+                    <button className="btn btn-ghost btn-sm" disabled={!!busy} onClick={startKeeping}><CalendarCheck size={14} /> Save my new watches daily</button>
+                  </div>
+                </div>
+              )}
             </>
           ) : (
             <>
@@ -96,7 +116,7 @@ export default function Settings({ onClose }) {
               </div>
             </div>
           )}
-          <p className="muted small">{persistent ? 'Kept in this browser only. Clearing your browser data clears it too.' : 'This browser won\'t let the site keep data, so it\'s gone when you close the tab.'}</p>
+          <p className="muted small">{persistent ? `Kept in this browser${settings.keep ? ', apart from the new watches saved daily' : ' only'}. Clearing your browser data clears it too.` : 'This browser won\'t let the site keep data, so it\'s gone when you close the tab.'}</p>
           <div className="row">
             <button className="btn btn-ghost btn-sm" onClick={download} disabled={!entries.length}><Download size={14} /> Download my data</button>
             {!confirm ? (
@@ -105,6 +125,7 @@ export default function Settings({ onClose }) {
               <button className="btn btn-danger btn-sm" onClick={async () => { await wipe(); setConfirm(false); onClose(); }}>Yes, clear it all</button>
             )}
           </div>
+          {confirm && settings.keep && <p className="muted small">What's saved on our server is deleted too.</p>}
         </section>
 
         <section>

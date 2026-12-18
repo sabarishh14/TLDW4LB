@@ -23,9 +23,9 @@ CHECK = 60               # seconds between looks at whether a copy is due
 
 
 def _files():
-    """(database, how often it's copied, in seconds): what's kept for good often, TMDB's cache (big,
-    and only a cache) hourly."""
-    return [(config.KEEP_PATH, 300), (config.CACHE_PATH, 3600)]
+    """(database, how often it's copied, in seconds): what's kept for good and the saved watches often
+    (so one deleted is soon gone from the copy too), TMDB's cache (big, and only a cache) hourly."""
+    return [(config.KEEP_PATH, 300), (config.DIARY_PATH, 300), (config.CACHE_PATH, 3600)]
 
 
 def _copy_of(path):

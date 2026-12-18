@@ -3,6 +3,10 @@ browser can't do by itself.
 
   GET  /v1/health              is it up, and which way it matches titles (tmdb.MATCHER)
   GET  /v1/rss/<username>      a member's latest diary entries, from their public Letterboxd feed
+  POST /v1/diary               the same, for a browser that has the new watches saved here (diary.py): with
+                               the ones saved since; {username, me, keep}, keep to start it
+  POST /v1/diary/forget        deletes everything saved for a member: {username, me}
+  GET  /v1/awake               only wakes the server, for the twice-daily reading (.github/workflows)
   POST /v1/match               films ({title, year} or {tmdb_id}) to TMDB's facts about them; home,
                                the visitor's country code, picks between films of one name
   GET  /v1/search?q=&year=     films TMDB finds for a name, to pick the right one by hand
@@ -13,7 +17,8 @@ browser can't do by itself.
 
 Everything else (reading the export, the diary, every stat, the story) happens in the visitor's
 browser. Nothing here keeps anything about who asked: TMDB's film facts are cached, and a fix is
-kept with only a scrambled code for the address it came from, so one person counts once.
+kept with only a scrambled code for the address it came from, so one person counts once. The one
+exception is asked for first: new watches saved for a member who said yes to it (diary.py).
 
 Calls come straight from people's browsers, so their own internet address is what the limits see.
 Cross-site checks (CORS) are answered by Gradio's own layer before any route runs: on the Space it
@@ -36,7 +41,7 @@ from fastapi.responses import JSONResponse, Response
 from fastapi.routing import APIRoute
 from starlette.exceptions import HTTPException
 
-from . import config, fixes, letterboxd, poll, tmdb, usage
+from . import config, diary, fixes, letterboxd, poll, tmdb, usage
 
 
 def squeezed(request, response):
@@ -117,22 +122,71 @@ def within_limit(request, kind, cost=1):
 @router.get("/health")
 def health():
     usage.count("opens")                               # the website says hello once as it loads
-    return {"ok": True, "match": tmdb.MATCHER, "facts": tmdb.FACTS}
+    return {"ok": True, "match": tmdb.MATCHER, "facts": tmdb.FACTS, "keeps": True}
+
+
+@router.get("/awake")
+def awake():
+    """Nothing but an answer: asking wakes the Space, which then reads the feeds that are due."""
+    return {"ok": True}
+
+
+async def _feed(username):
+    """A member's diary entries, or the answer that says what went wrong: (entries, None) or (None, answer)."""
+    try:
+        entries = await run(_quick, letterboxd.fetch_feed, username)
+    except letterboxd.NotFound as e:
+        return None, fail(404, str(e))
+    except letterboxd.Unavailable as e:
+        usage.count("feed_failed")
+        return None, fail(502, str(e))
+    usage.count("syncs")
+    return entries, None
 
 
 @router.get("/rss/{username}")
 async def rss(username: str, request: Request):
     if not within_limit(request, "rss"):
         return fail(429, "Too many syncs. Try again in a few minutes.")
-    try:
-        entries = await run(_quick, letterboxd.fetch_feed, username.strip())
-    except letterboxd.NotFound as e:
-        return fail(404, str(e))
-    except letterboxd.Unavailable as e:
-        usage.count("feed_failed")
-        return fail(502, str(e))
-    usage.count("syncs")
-    return {"username": username.strip(), "entries": entries}
+    entries, problem = await _feed(username.strip())
+    return problem or {"username": username.strip(), "entries": entries}
+
+
+def _browser(body):
+    """(username, the browser's own code), or None when the code isn't one."""
+    username, me = str(body.get("username") or "").strip(), str(body.get("me") or "")
+    return (username, me) if diary.CODE.fullmatch(me) else None
+
+
+@router.post("/diary")
+async def diary_visit(request: Request, body: dict = Body(...)):
+    """{username, me, keep?}: the feed, as /rss gives it, and with `kept` whether this browser's member
+    has their new watches saved here: then also {saved, count, gap} (diary.visit). keep starts it."""
+    who, keep = _browser(body), body.get("keep") is True
+    if not who:
+        return fail(400, "That request wasn't understood.")
+    if not within_limit(request, "rss") or (keep and not within_limit(request, "keep")):
+        return fail(429, "Too many syncs. Try again in a few minutes.")
+    entries, problem = await _feed(who[0])
+    if problem:
+        return problem
+    kept = await run(_quick, diary.visit, *who, entries, keep)
+    if keep and kept:
+        usage.count("keeps")
+    return {"username": who[0], "entries": entries, "kept": kept is not None, **(kept or {})}
+
+
+@router.post("/diary/forget")
+async def diary_forget(request: Request, body: dict = Body(...)):
+    """{username, me}: everything saved for the member is deleted. Fine too when there's nothing."""
+    who = _browser(body)
+    if not who:
+        return fail(400, "That request wasn't understood.")
+    if not within_limit(request, "keep"):
+        return fail(429, "Too many at once. Try again in a few minutes.")
+    if await run(_quick, diary.forget, *who):
+        usage.count("forgets")
+    return {"ok": True}
 
 
 @router.post("/match")

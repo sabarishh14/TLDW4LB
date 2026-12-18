@@ -17,7 +17,7 @@ os.environ["CACHE_PATH"] = os.path.join(tempfile.mkdtemp(), "cache.db")
 from fastapi import FastAPI  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from wrapped import api, config, fixes, letterboxd, poll, storage, tmdb, usage  # noqa: E402
+from wrapped import api, config, diary, fixes, letterboxd, poll, storage, tmdb, usage  # noqa: E402
 
 
 def client():
@@ -206,7 +206,7 @@ class MatchTest(unittest.TestCase):
         self.assertEqual(films[0]["film"]["tmdb_id"], 949)
 
     def test_health_says_how_titles_are_matched_and_what_is_kept(self):
-        self.assertEqual(self.client.get("/v1/health").json(), {"ok": True, "match": tmdb.MATCHER, "facts": tmdb.FACTS})
+        self.assertEqual(self.client.get("/v1/health").json(), {"ok": True, "match": tmdb.MATCHER, "facts": tmdb.FACTS, "keeps": True})
 
     def test_who_made_a_film_and_when_it_came_out(self):
         def person(name, **more):
@@ -445,7 +445,7 @@ class UsageTest(unittest.TestCase):
         today = resp.json()["days"][0]
         self.assertGreaterEqual(today["opens"], 2)
         self.assertEqual(set(today) - {"day"} <= {"opens", "syncs", "lookups", "films", "searches", "fixes", "fixes_undone", "limited", "tmdb_down",
-                                       "feed_failed", "errors", "votes"}, True)
+                                       "feed_failed", "errors", "votes", "keeps", "forgets", "daily_reads"}, True)
 
     def test_addresses_not_seen_for_a_while_are_forgotten(self):
         class Req:
@@ -569,6 +569,164 @@ class PollTest(unittest.TestCase):
         self.vote("secretsecretsecret", "dune", who="8.8.8.8")
         row = poll._db().execute("SELECT * FROM votes").fetchone()
         self.assertFalse(any("8.8.8.8" in str(v) or "secretsecret" in str(v) for v in row))
+
+
+def watch(n, day=None, **more):
+    """A feed's entry: log n, made on the nth of December."""
+    return {"title": f"Film {n}", "year": "2026", "date": day or f"2026-12-{n:02}", "rating": 4.0, "rewatch": False, "liked": False,
+            "review": "Secret thoughts.", "tmdb_id": 100 + n, "tmdb_tv": None, "link": "https://letterboxd.com/x", "log": str(n),
+            "logged": f"2026-12-{n:02}T20:00:00Z", **more}
+
+
+class DiaryTest(unittest.TestCase):
+    """New watches saved for a member who asked: read twice a day, theirs alone to fetch, and to delete."""
+    ME, OTHER = "a" * 32, "b" * 32
+
+    def setUp(self):
+        self.client = client()
+        api._used.clear()
+        self.path = os.path.join(tempfile.mkdtemp(), "diary.db")
+        self.feeds = {"someone": [watch(n) for n in (3, 2, 1)]}
+        for target, name, value in ((config, "DIARY_PATH", self.path), (diary, "PAUSE", 0), (letterboxd, "fetch_feed", self.fetch)):
+            patch = mock.patch.object(target, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.asked = []
+
+    def fetch(self, username, timeout=10):
+        self.asked.append(username)
+        feed = self.feeds.get(username.lower())
+        if feed is None:
+            raise letterboxd.NotFound("No Letterboxd member called that")
+        if feed == "down":
+            raise letterboxd.Unavailable("Letterboxd answered 503")
+        return feed
+
+    def visit(self, me=ME, username="someone", **more):
+        return self.client.post("/v1/diary", json={"username": username, "me": me, **more})
+
+    def forget(self, me=ME, username="someone"):
+        return self.client.post("/v1/diary/forget", json={"username": username, "me": me})
+
+    def rows(self, table="watches"):
+        return diary._db().execute(f"SELECT * FROM {table}").fetchall()
+
+    def days_pass(self, days):
+        db = diary._db()
+        db.execute("UPDATE members SET read = read - ?, seen = seen - ?, lost = lost - ?", (days * 86400,) * 3)
+        db.commit()
+
+    def test_nothing_is_saved_until_it_is_asked_for(self):
+        body = self.visit().json()
+        self.assertEqual((body["kept"], len(body["entries"])), (False, 3))
+        self.client.get("/v1/rss/someone")
+        self.assertEqual(self.rows() + self.rows("members"), [])
+        body = self.visit(keep=True).json()
+        self.assertEqual((body["kept"], body["saved"], body["count"]), (True, [], 3))
+        self.assertTrue(self.visit().json()["kept"])
+
+    def test_what_the_feed_has_moved_past_comes_back(self):
+        self.visit(keep=True, username="SomeOne")
+        for first in (4, 6, 8):                                              # a few more films each day
+            self.feeds["someone"] = [watch(n) for n in range(first + 1, first - 2, -1)]
+            self.days_pass(1)
+            self.assertEqual(diary.read_due(), 1)
+        self.assertEqual(diary.read_due(), 0)                                # just read: not again
+        body = self.visit().json()
+        self.assertEqual([w["log"] for w in body["saved"]], ["1", "2", "3", "4", "5", "6"])
+        self.assertEqual([e["log"] for e in body["entries"]], ["9", "8", "7"])
+        self.assertEqual(body["saved"][0], {k: watch(1)[k] for k in diary.KEPT})
+        self.assertIsNone(body["gap"])
+
+    def test_only_a_browser_that_asked_gets_them(self):
+        self.visit(keep=True)
+        self.feeds["someone"] = [watch(n) for n in (5, 4)]
+        body = self.visit(self.OTHER).json()
+        self.assertEqual((body["kept"], "saved" in body), (False, False))
+        self.assertEqual(self.forget(self.OTHER).json(), {"ok": True})       # nor can it delete them
+        self.assertEqual(len(self.rows()), 3)
+        self.assertEqual([w["log"] for w in self.visit(self.OTHER, keep=True).json()["saved"]], ["1", "2", "3"])   # their new phone
+
+    def test_deleting_takes_all_of_it_and_no_browser_starts_it_again(self):
+        self.visit(keep=True)
+        self.visit(self.OTHER, keep=True)
+        self.assertEqual(self.forget().json(), {"ok": True})
+        self.assertEqual([self.rows(t) for t in ("watches", "members", "browsers")], [[], [], []])
+        self.assertFalse(self.visit(self.OTHER).json()["kept"])
+        self.assertEqual(self.rows("members"), [])
+        with open(self.path, "rb") as f:
+            self.assertNotIn(b"Film 1", f.read())                            # wiped, not just unlisted
+
+    def test_a_log_changed_or_deleted_on_letterboxd(self):
+        self.visit(keep=True)
+        self.feeds["someone"] = [watch(4), watch(3, rating=2.5, day="2026-12-02"), watch(1)]
+        self.visit()
+        kept = {r[1]: (r[5], r[6]) for r in self.rows()}
+        self.assertEqual(kept, {"1": ("2026-12-01", 4.0), "3": ("2026-12-02", 2.5), "4": ("2026-12-04", 4.0)})
+        self.feeds["someone"] = []                                           # an empty feed says nothing
+        self.assertEqual(len(self.visit().json()["saved"]), 3)
+
+    def test_more_logged_at_once_than_a_feed_holds(self):
+        self.visit(keep=True)
+        self.feeds["someone"] = [watch(n) for n in range(14, 4, -1)]         # 4 was never seen
+        self.assertEqual(self.visit().json()["gap"], "2026-12-05T20:00:00Z")
+        self.feeds["someone"] = [watch(n) for n in range(15, 5, -1)]
+        self.assertEqual(self.visit().json()["gap"], "2026-12-05T20:00:00Z")  # the last one, until a later one
+
+    def test_deleted_after_two_months_without_a_visit(self):
+        self.visit(keep=True)
+        for _ in range(59):
+            self.days_pass(1)
+            diary.read_due()
+        self.assertEqual(len(self.rows()), 3)                                # reading the feed isn't a visit
+        self.days_pass(2)
+        diary.read_due()
+        self.assertEqual(self.rows() + self.rows("members") + self.rows("browsers"), [])
+
+    def test_a_hidden_account_is_forgotten_in_a_week_unless_it_is_back(self):
+        self.visit(keep=True)
+        feed = self.feeds.pop("someone")
+        for _ in range(5):
+            self.days_pass(1)
+            diary.read_due()
+        self.assertEqual(len(self.rows()), 3)
+        self.feeds["someone"] = feed
+        self.days_pass(1)
+        diary.read_due()                                                     # back: the week starts over
+        del self.feeds["someone"]
+        for _ in range(9):
+            self.days_pass(1)
+            diary.read_due()
+        self.assertEqual(self.rows() + self.rows("members"), [])
+
+    def test_letterboxd_down_loses_nothing_and_is_left_alone(self):
+        for n in range(6):
+            self.feeds[f"m{n}"] = [watch(1)]
+            self.visit(username=f"m{n}", keep=True)
+            self.feeds[f"m{n}"] = "down"
+        self.days_pass(1)
+        self.asked.clear()
+        self.assertEqual(diary.read_due(), 0)
+        self.assertEqual((len(self.asked), len(self.rows())), (diary.GIVE_UP, 6))
+        self.assertEqual(self.visit(username="m0").status_code, 502)
+
+    def test_kept_without_the_review_or_the_code(self):
+        self.visit(keep=True)
+        everything = str([self.rows(t) for t in ("watches", "members", "browsers")])
+        for secret in ("Secret thoughts", self.ME, "letterboxd.com"):
+            self.assertNotIn(secret, everything)
+
+    def test_bad_requests_and_limits(self):
+        self.assertEqual([self.visit(me).status_code for me in ("short", "a b" * 10, "")], [400, 400, 400])
+        self.assertEqual(self.forget("short").status_code, 400)
+        self.assertEqual(self.visit(username="nobody", keep=True).status_code, 404)
+        self.assertEqual(self.rows("members"), [])
+        with mock.patch.object(config, "MAX_MEMBERS", 0):
+            self.assertFalse(self.visit(keep=True).json()["kept"])
+        api._used.clear()
+        with mock.patch.dict(config.LIMITS, {"keep": 2}):
+            self.assertEqual([self.visit(keep=True).status_code for _ in range(3)], [200, 200, 429])
+        self.assertEqual(self.client.get("/v1/awake").json(), {"ok": True})
 
 
 class StorageTest(unittest.TestCase):

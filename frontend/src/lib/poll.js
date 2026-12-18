@@ -7,7 +7,7 @@
  * counted twice. Every poll on the page shares one state, so a vote while films load shows on the stats.
  */
 import { useEffect, useSyncExternalStore } from 'react';
-import { pollCounts, pollVote } from './api.js';
+import { newCode, pollCounts, pollVote } from './api.js';
 
 export const OPENS = new Date(2026, 11, 18);
 const ENDS = new Date(2027, 1, 1);
@@ -22,13 +22,7 @@ const keep = (side) => {
   kept.side = side;
   try { localStorage.setItem(KEY, JSON.stringify(kept)); } catch { /* private mode: it's forgotten, that's all */ }
 };
-const myCode = () => {
-  if (!kept.me) {
-    const bytes = crypto.getRandomValues(new Uint8Array(16));
-    kept.me = [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
-  }
-  return kept.me;
-};
+const myCode = () => (kept.me ||= newCode());
 
 let state = { side: SIDES.includes(kept.side) ? kept.side : null, counts: null, failed: false };
 const listeners = new Set();

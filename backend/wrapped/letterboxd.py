@@ -1,5 +1,5 @@
 """A Letterboxd member's public RSS feed: their latest diary entries (Letterboxd
-keeps about the last 50 in it). Each entry gives the film, the day it was
+keeps the last 10 in it; it was about 50 once). Each entry gives the film, the day it was
 watched, the rating, like, rewatch, review and the film's TMDB id. Tags are not
 in the feed: they come only with the account's data export."""
 import re

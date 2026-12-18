@@ -57,25 +57,33 @@ export function Stars({ rating, className = 'stars' }) {
   return <span className={className} aria-label={`${rating} stars`}>{'★'.repeat(full)}{rating % 1 ? '½' : ''}</span>;
 }
 
-/** Text as big as its box allows: a long name gets smaller instead of being cut off, down to min. */
-export function Fit({ children, max = 27, min = 11, lines = 1 }) {
+/** Text as big as its box allows: a long name gets smaller instead of being cut off, down to min. short: what
+ *  it's called for short (BMW), if anything: used once the whole name would be smaller than `reads`. */
+export function Fit({ children, max = 27, min = 11, lines = 1, short = null, reads = min }) {
   const box = useRef(null);
   useLayoutEffect(() => {
     const fit = () => {
       const el = box.current;
       if (!el) return;
-      let size = max;
+      let size;
       const tooBig = () => {
         el.style.fontSize = `${size}px`;
         return el.scrollWidth > el.clientWidth || el.scrollHeight > lines * size * 1.1 + 2;
       };
-      while (tooBig() && size > min) size -= 1;
+      const fitsAs = (name, least) => {
+        if (typeof name === 'string' && el.textContent !== name) el.textContent = name;
+        size = max;
+        while (tooBig() && size > least) size = Math.max(least, size - 1);
+        return !tooBig();
+      };
+      if (!short) fitsAs(children, min);
+      else if (!fitsAs(children, reads)) fitsAs(short, min);
     };
     fit();
     document.fonts?.ready.then(fit);
     window.addEventListener('resize', fit);
     return () => window.removeEventListener('resize', fit);
-  }, [children, max, min, lines]);
+  }, [children, max, min, lines, short, reads]);
   return <b ref={box} className="fit">{children}</b>;
 }
 

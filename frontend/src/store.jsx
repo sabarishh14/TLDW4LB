@@ -6,7 +6,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchFeed, fetchSaved, forgetSaved, matchFilms, newCode, ping, shareFix } from './lib/api.js';
 import { clearAll, load, persistent, save } from './lib/db.js';
-import { byTitle, dropGone, fillsGap, gapBefore, gapNow, isTheatre, mergeWatches, outdatedFilms, titleMatched, unionTags, unmatchedFilms } from './lib/diary.js';
+import { byTitle, dropGone, fillsGap, gapBefore, gapEarlier, gapNow, isTheatre, mergeWatches, outdatedFilms, titleMatched, unionTags, unmatchedFilms } from './lib/diary.js';
 import { ExportError, readExport, usernameOf } from './lib/letterboxdExport.js';
 import { untangle } from './lib/settings.js';
 import { themeOf } from './lib/themes.js';
@@ -27,7 +27,8 @@ const AUTO_SYNC_MINUTES = 2;
 const MATCH_VERSION = 5;
 // What's known about each film (tmdb.py, FACTS). 2: the cast, the music, countries and release days.
 // 3: when it came online, and its premieres. 4: its main release, after paid previews.
-const FACTS = 4;
+// 5: what it's called for short.
+const FACTS = 5;
 
 /** A fix made by hand, shared when the film's matched by its title (byTitle): the feed's own id needs none. */
 function share(entries, filmKey, choice) {
@@ -133,7 +134,7 @@ export function StoreProvider({ children }) {
       }
       const { entries: history } = mergeWatches(state.current.entries, exported.watches, 'export');
       const { entries: next } = mergeWatches(history, feed, 'rss');
-      updateSettings({ username: name, lastSync: feedProblem || !name ? null : Date.now(), gap: gapBefore(history, feed), ...(exported.favourites?.length && { topFour: exported.favourites }) });
+      updateSettings({ username: name, lastSync: feedProblem || !name ? null : Date.now(), gap: gapBefore(history, feed), gapsChecked: true, ...(exported.favourites?.length && { topFour: exported.favourites }) });
       setWatched(exported.watched);
       await save('watched', exported.watched);
       await keepEntries(next);
@@ -200,7 +201,7 @@ export function StoreProvider({ children }) {
       const { entries: next, removed } = dropGone(latest.entries, feed);
       await keepEntries(next);
       updateSettings({
-        username: name, lastSync: Date.now(), gap: gapNow(settings, had, saved, feed, since), ...(keep && { keepAsked: name }),
+        username: name, lastSync: Date.now(), gap: gapNow(settings, had, saved, feed, since) || (settings.gapsChecked ? null : gapEarlier(had)), gapsChecked: true, ...(keep && { keepAsked: name }),
         // Deleted from another browser, or after two months away: off here too, and asked about again.
         ...(keeper && (keeping ? { keep: { ...keeper, count, at: Date.now() } } : { keep: null, keepAsked: null })),
       });
@@ -229,7 +230,7 @@ export function StoreProvider({ children }) {
       // A quiet sync clears only its own progress, never an import started meanwhile.
       setBusy(b => (quiet && !b?.quiet ? b : null));
     }
-  }, [settings.username, settings.keep, settings.gap, settings.gapDone, keepEntries, lookUp, noteMatched, updateSettings]);
+  }, [settings.username, settings.keep, settings.gap, settings.gapDone, settings.gapsChecked, keepEntries, lookUp, noteMatched, updateSettings]);
 
   const startKeeping = useCallback(() => sync(undefined, { keep: true }), [sync]);
 

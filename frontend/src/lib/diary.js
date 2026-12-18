@@ -214,6 +214,15 @@ export function gapNow({ gap = null, gapDone = '' }, had, saved, feed, since) {
   return [found, since, again ? null : gap].filter(at => at && at > (gapDone || '')).sort().at(-1) || null;
 }
 
+/** Whether watches may have been missed on visits from before gaps were looked for: as many as a feed holds
+ *  came from the feed alone since the last export, so one of those visits may not have reached back far
+ *  enough. Gives when the oldest of them was logged, or null. Can't be told for sure, so it's asked once. */
+export function gapEarlier(entries) {
+  const told = entries.filter(e => e.logged), exported = told.filter(e => e.source === 'export').map(e => e.logged).sort().at(-1) || '';
+  const since = told.filter(e => e.source === 'rss' && e.logged > exported).map(e => e.logged).sort();
+  return since.length >= FEED_HOLDS ? since[0] : null;
+}
+
 /** Whether an export fills a gap: it has a watch logged after it, so it was made since. */
 export const fillsGap = (entries, gap) => entries.some(e => e.source === 'export' && e.logged >= gap);
 

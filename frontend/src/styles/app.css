@@ -882,18 +882,18 @@ body.intro-cover .topbar, body.intro-cover .page, body.intro-cover .footer, body
 .sc-next > div > div { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .sc-next .fit, .sc-watch .fit { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-weight: 700; letter-spacing: 0; }
 .sc-next .one-line .fit, .sc-watch .one-line .fit { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.2; }
-.sc-next .sc-stars { font-size: calc(var(--title) * 0.84); }
+.sc-next .sc-stars { font-size: calc(var(--title) * 0.84); line-height: 1.2; }
 .sc-all { flex: none; display: flex; flex-direction: column; gap: 16px; }
 .sc-month .sc-nums { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
-.sc-diary { display: grid; grid-auto-flow: column; column-gap: 24px; }
-.sc-watch { display: flex; align-items: center; gap: 14px; min-width: 0; height: var(--row); }
-.sc-day { flex: none; width: 2.1em; color: #fff; font-size: calc(var(--title) * 1.25); font-weight: 800; letter-spacing: -0.03em; text-align: right; font-variant-numeric: tabular-nums; }
+.sc-diary { display: grid; }
+.sc-watch { display: flex; align-items: center; gap: var(--pad); min-width: 0; height: var(--row); }
+.sc-day { flex: none; width: 2.1em; color: #fff; font-size: var(--day); font-weight: 800; letter-spacing: -0.03em; text-align: right; font-variant-numeric: tabular-nums; }
 .sc-day.same { opacity: 0.3; }
 .sc-watch .sc-day small { display: inline; margin-left: 0.06em; font-size: 0.6em; letter-spacing: 0; line-height: 1; opacity: 0.75; }
 .sc-watch .sc-pic { flex: none; width: calc(var(--row) * 2 / 3); height: var(--row); border-radius: 7px; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4); }
 .sc-watch .sc-none { padding: 4px; font-size: 9px; }
 .sc-watch > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: calc(var(--title) * 0.12); }
-.sc-watch small { display: flex; align-items: center; gap: 0.4em; min-height: 1.2em; font-size: var(--stars); line-height: 1.2; }
+.sc-watch small { display: flex; align-items: center; gap: 0.32em; min-height: 1.2em; font-size: var(--stars); line-height: 1.2; }
 .sc-watch .sc-stars { font-size: inherit; letter-spacing: 0; }
 .sc-watch svg { flex: none; width: 1.05em; height: 1.05em; stroke-width: 2.4; }
 .sc-watch .liked { color: #ff8000; fill: currentColor; }

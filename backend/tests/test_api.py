@@ -211,7 +211,8 @@ class MatchTest(unittest.TestCase):
     def test_who_made_a_film_and_when_it_came_out(self):
         def person(name, **more):
             return {"name": name, "profile_path": f"/{name}.jpg", **more}
-        film = {"id": 1, "title": "Leo", "release_date": "2023-10-18", "origin_country": ["IN"],
+        film = {"id": 1, "title": "The Greatest of All Time", "release_date": "2023-10-18", "origin_country": ["IN"],
+                "alternative_titles": {"titles": [{"iso_3166_1": "IN", "title": "GOAT", "type": ""}]},
                 "credits": {
                     "crew": [person("A", job="Director"), person("B", job="Director"), person("A", job="Director"),
                              person("Singer", job="Songs"), person("Anirudh", job="Original Music Composer")],
@@ -227,6 +228,7 @@ class MatchTest(unittest.TestCase):
         with mock.patch.object(tmdb, "_get", return_value=film):
             facts = tmdb.details(1)
         self.assertEqual((facts["facts"], facts["director"], [p["name"] for p in facts["directors"]]), (tmdb.FACTS, "A", ["A", "B"]))
+        self.assertEqual(facts["short"], "GOAT")
         self.assertEqual(facts["composers"], [{"name": "Anirudh", "photo": "/Anirudh.jpg"}])
         self.assertEqual([p["name"] for p in facts["cast"]][:3], ["Lead", "Second", "Extra 0"])
         self.assertEqual(len(facts["cast"]), tmdb.CAST)
@@ -234,6 +236,20 @@ class MatchTest(unittest.TestCase):
         self.assertEqual(facts["theatrical"], {"IN": ["2023-10-19"]})
         self.assertEqual(facts["online"], {"IN": "2023-11-24", "BR": "2023-11-24"})
         self.assertEqual(facts["premieres"], {"IN": ["2023-10-01"], "FR": ["2023-10-01"]})
+
+    def test_what_a_long_name_is_called_for_short(self):
+        def short(title, *others):
+            return tmdb._short(title, [{"title": t} for t in others])
+        self.assertEqual(short("Bhartha Mahasayulaku Wignyapthi", "BMW"), "BMW")
+        self.assertEqual(short("The Greatest of All Time", "Thalapathy 68", "The GOAT", "G.O.A.T"), "GOAT")
+        self.assertEqual(short("Kabhi Khushi Kabhie Gham", "K3G"), "K3G")
+        self.assertEqual(short("Vinnaithaandi Varuvaayaa", "VTV"), "VTV")
+        self.assertEqual(short("Everything Everywhere All at Once", "EEAO", "EEAAO"), "EEAAO")
+        self.assertIsNone(short("Avengers: Infinity War", "Avengers: Infinity War Part I", "\uc5b4\ubca4\uc838\uc2a4 3"))
+        self.assertIsNone(short("The Lord of the Rings: The Return of the King", "ESDLA"))     # its name in Spanish
+        self.assertIsNone(short("Good Bad Ugly", "AK63"))                                       # a working title
+        self.assertIsNone(short("RRR", "RRR"))
+        self.assertIsNone(short("", "BMW"))
 
     def test_series_by_id_or_by_a_name_no_film_has(self):
         with mock.patch.object(tmdb, "_get", side_effect=fake_tmdb):

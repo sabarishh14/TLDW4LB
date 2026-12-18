@@ -32,7 +32,7 @@ const BESIDE = 8;                                      // films: with fewer, the
  *   top     the film of the month, and the rest of the top five if there were enough to choose from or
  *           they put them there (own)
  *   pool    every film of the month, the best first; most: how many of them are the top, left to us
- *   diary   every watch, the first first: {id, day, name, poster_path, rating (that day's), liked,
+ *   diary   every watch, the first first: {id, day, name, short (what it's called for short, if anything), poster_path, rating (that day's), liked,
  *           theatre, again (seen before), opening (the day it came out)}
  */
 export function monthStats(entries, films, month, { favourites, tops, fresh, country = null, today = new Date() } = {}) {
@@ -42,7 +42,7 @@ export function monthStats(entries, films, month, { favourites, tops, fresh, cou
   for (const e of logs) if (e.rating > 0) given[e.filmKey] = Math.max(given[e.filmKey] || 0, e.rating);
   const first = firstWatches(entries), again = (e) => !!e.rewatch || first[e.filmKey] !== e;
   // The stars given this month, as the diary has them; one not rated this time keeps its best from before.
-  const reel = d.wrapped.reel.map(m => ({ ...m, rating: given[m.film_key] || m.rating, again: again(logs.find(e => e.filmKey === m.film_key)) }));
+  const reel = d.wrapped.reel.map(m => ({ ...m, rating: given[m.film_key] || m.rating, short: films[m.film_key]?.short || null, again: again(logs.find(e => e.filmKey === m.film_key)) }));
   const byKey = new Map(reel.map(m => [m.film_key, m]));
   const trips = new Set(logs.filter(isTheatre).map(e => e.filmKey));
 
@@ -55,7 +55,7 @@ export function monthStats(entries, films, month, { favourites, tops, fresh, cou
   const pool = inOrder(ranked, picked), most = d.films_logged >= BESIDE ? 5 : 1, own = tops?.[month] || null;
 
   const diary = logs.map(e => ({
-    id: e.id, day: Number(e.date.slice(8)), name: e.title, poster_path: films[e.filmKey]?.poster_path || null,
+    id: e.id, day: Number(e.date.slice(8)), name: e.title, short: films[e.filmKey]?.short || null, poster_path: films[e.filmKey]?.poster_path || null,
     rating: e.rating || null, liked: !!e.liked, theatre: isTheatre(e), again: again(e),
     opening: isFirstDay(e, films[e.filmKey], country),
   }));
@@ -67,25 +67,55 @@ export function monthStats(entries, films, month, { favourites, tops, fresh, cou
   };
 }
 
+const WIDE = 936;                                      // the picture, between its margins
 const ROOMY = 64, TALLEST = 112;                       // a diary row's height
+export const READS = 19;                               // a title smaller than this is hard to read on a phone
+const SHRINK = 0.85;                                   // how much smaller a long name gets before it's cut, or its short one is used
+const LETTER = 0.56;                                   // how wide a letter is, for its size
 
-/** The diary's n rows in a space this high: {across (columns), row (their height), gap}. As few columns as
- *  leave the rows roomy, for longer titles. */
-export function diaryFit(n, height) {
-  let fit;
-  for (const across of n <= 4 ? [1] : [2, 3, 4]) {
-    const rows = Math.ceil(n / across), gap = rows > 10 ? 6 : 10;
-    fit = { across, gap, row: Math.floor(Math.min(TALLEST, (height - (rows - 1) * gap) / rows)) };
-    if (fit.row >= (across === 3 ? ROOMY * 0.7 : ROOMY)) break;
+/** Whether a name fits in this many lines of a width, its letters this size. */
+export function fits(name, width, size, lines) {
+  const most = width / (size * LETTER);
+  let used = 1, at = 0;
+  for (const word of String(name).split(/\s+/)) {
+    if (word.length > most) return false;
+    if (at && at + 1 + word.length > most) { used++; at = word.length; } else at += (at ? 1 : 0) + word.length;
   }
-  return fit;
+  return used <= lines;
+}
+
+/** How wide a watch's stars and marks are, for their size. */
+const marksWidth = (w) => 0.95 * Math.ceil(w.rating || 0) + 1.4 * (w.liked + w.again) + (w.opening ? 3.2 : w.theatre ? 1.4 : 0);
+
+/**
+ * The diary in a space this high: {across (columns), row (their height), gap (between rows), between (columns),
+ * pad (inside one), day, title, stars (their sizes), lines (a title's), score (how well it reads)}. The columns
+ * and lines that read best: big enough, the whole name of each film, and its marks inside its column.
+ */
+export function diaryFit(watches, height) {
+  const n = watches.length, tries = [];
+  for (const across of n <= 4 ? [1] : [2, 3, 4]) {
+    const rows = Math.ceil(n / across), gap = rows > 10 ? 6 : 10, tight = across > 2;
+    const row = Math.floor(Math.min(TALLEST, (height - (rows - 1) * gap) / rows));
+    const between = tight ? 20 : 24, pad = tight ? 10 : 14, big = tight ? 1.1 : 1.25;       // big: the day's size, for the title's
+    const room = (WIDE - between * (across - 1)) / across - 2 * pad - row * 2 / 3;         // for the day and the words
+    tries.push(...[2, 1].map(lines => {
+      const title = Math.min(28, row / (lines === 2 ? 3.3 : 2.3), room / (big * 2.1 + (lines === 2 ? 8.5 : 10)));
+      const words = room - title * big * 2.1;
+      const cut = watches.filter(w => ![w.name, w.short].some(name => name && fits(name, words, title * SHRINK, lines))).length;
+      return { across, row, gap, between, pad, lines, title, day: title * big, stars: Math.min(title * 0.8, words / Math.max(...watches.map(marksWidth), 1)),
+        score: Math.min(1, title / READS) * (1 - cut / n / 2) };
+    }).sort((a, b) => b.title - a.title));
+  }
+  return tries.find(t => t.score === 1 && t.row >= ROOMY) || tries.reduce((best, t) => (t.score > best.score ? t : best));
 }
 
 /** The film of the month over the diary: {best (its poster's width), diary (as diaryFit)}. The biggest
- *  of the sizes that leaves the diary roomy, in two columns if it can be, or the smallest. taken: what's
- *  neither of them. */
-export function shared(n, height, sizes, taken) {
-  const tries = sizes.map(best => ({ best, diary: diaryFit(n, height - best * 1.5 - taken) }));
-  const roomy = tries.filter(t => t.diary.row >= ROOMY);
-  return roomy.find(t => t.diary.across <= 2 && t.best >= 200) || roomy[0] || tries[tries.length - 1];
+ *  of the sizes that leaves the diary roomy, in two columns if it can be, or else the one it reads
+ *  best with. taken: what's neither of them. */
+export function shared(watches, height, sizes, taken) {
+  const tries = sizes.map(best => ({ best, diary: diaryFit(watches, height - best * 1.5 - taken) }));
+  const roomy = tries.filter(t => t.diary.score === 1 && t.diary.row >= ROOMY);
+  return roomy.find(t => t.diary.across <= 2 && t.best >= 200) || roomy[0]
+    || tries.reduce((best, t) => (t.diary.score > best.diary.score ? t : best));
 }

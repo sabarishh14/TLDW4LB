@@ -8,6 +8,7 @@ an export by its title and year, the way Letterboxd names it."""
 import json
 import math
 import os
+import re
 import sqlite3
 import threading
 import time
@@ -42,7 +43,7 @@ HOME_LANGUAGES = {
 }
 # What's kept about a film. Raise it when details() gains something: the cache starts over, and the
 # website (store.jsx, FACTS) asks again about the films it has from before, by their ids.
-FACTS = 4
+FACTS = 5
 CAST = 10                # the billing that counts as being in a film: not the cameos
 # Who a film's music is by: the first of these jobs anyone is credited with.
 MUSIC_JOBS = ("Original Music Composer", "Music Director", "Music", "Composer", "Songs")
@@ -193,9 +194,30 @@ def _days(results, kind):
     return {country: found for country, found in days.items() if found}
 
 
+def _short(title, others):
+    """What people call a film with a long name (BMW for Bhartha Mahasayulaku Wignyapthi), or None:
+    of its other titles on TMDB, one in capitals that's made of this one. Its letters are in the
+    title, in order, from the first word's initial to the last one's, so the initials of its name
+    in another language don't count. Never made up: most films have none."""
+    words = _norm(title).split()
+    if len(words) < 2 or len(title) < 12:
+        return None
+    first = {words[0][0], words[1][0]} if words[0] in ("the", "a", "an") else {words[0][0]}
+    found = []
+    for other in others:
+        name = (other.get("title") or "").strip().replace(".", "")
+        letters = re.sub(r"[0-9]", "", name.lower())
+        if not re.fullmatch(r"[A-Z][A-Z0-9]{1,5}", name) or letters[0] not in first or letters[-1] != words[-1][0]:
+            continue
+        rest = iter("".join(words))
+        if len(letters) > 1 and all(c in rest for c in letters):
+            found.append(name)
+    return max(found, key=len, default=None)
+
+
 def details(tmdb_id):
     """A film's facts by TMDB id, or None when TMDB has no such film."""
-    d = _get(f"/movie/{int(tmdb_id)}", append_to_response="credits,release_dates", language="en-US")
+    d = _get(f"/movie/{int(tmdb_id)}", append_to_response="credits,release_dates,alternative_titles", language="en-US")
     if not d:
         return None
     release_date = d.get("release_date") or None
@@ -210,6 +232,7 @@ def details(tmdb_id):
         "facts": FACTS,
         "tmdb_id": d["id"],
         "title": d.get("title") or d.get("original_title"),
+        "short": _short(d.get("title"), (d.get("alternative_titles") or {}).get("titles") or []),
         "poster_path": d.get("poster_path"),
         "backdrop_path": d.get("backdrop_path"),
         "runtime": d.get("runtime") or None,

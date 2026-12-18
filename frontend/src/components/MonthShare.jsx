@@ -6,7 +6,7 @@ import SharePicture from './SharePicture.jsx';
 import TopEdit from './TopEdit.jsx';
 import { Fit, Stars } from './ui.jsx';
 import { ending, plural } from '../lib/format.js';
-import { diaryFit, monthStats, monthsIn, shared } from '../lib/month.js';
+import { READS, diaryFit, fits, monthStats, monthsIn, shared } from '../lib/month.js';
 import { lockScroll } from '../lib/scrollLock.js';
 import { PALETTES } from '../lib/themes.js';
 import { topOf } from '../lib/top.js';
@@ -17,6 +17,7 @@ import { topOf } from '../lib/top.js';
 /** The film of the month, and the rest of the top five, if any, beside it. */
 function Best({ f, width }) {
   const [one, ...next] = f.top, row = Math.min(130, (width * 1.5 - 12 * (next.length - 1)) / next.length), title = Math.min(25, row * 0.4);
+  const words = (936 - width - 56) * 11 / 21 - 54 - row * 2 / 3;                           // the width left for a name beside its poster
   return (
     <div className={`sc-best${next.length ? '' : ' alone'}`} style={{ '--w': `${width}px`, '--row': `${row}px`, '--title': `${title}px` }}>
       <Pic film={one} size="w500" />
@@ -27,13 +28,17 @@ function Best({ f, width }) {
       </div>
       {next.length > 0 && (
         <div className="sc-next">
-          {next.map((m, i) => (
-            <div key={m.film_key}>
-              <span className="sc-n">{i + 2}</span>
-              <Pic film={m} />
-              <div className={row < 76 ? 'one-line' : ''}><Fit max={title} min={title * 0.75} lines={row < 76 ? 1 : 2}>{m.name}</Fit><Stars rating={m.rating} className="sc-stars" /></div>
-            </div>
-          ))}
+          {next.map((m, i) => {
+            // On one line if it fits there at about this size, else on two smaller ones.
+            const lines = row < 52 || (row < 88 && fits(m.name, words, title * 0.8, 1)) ? 1 : 2, size = lines === 1 ? title : Math.min(title, (row - 4) / 3.2);
+            return (
+              <div key={m.film_key}>
+                <span className="sc-n">{i + 2}</span>
+                <Pic film={m} />
+                <div className={lines === 1 ? 'one-line' : ''} style={{ '--title': `${size}px` }}><Fit max={size} min={size * 0.75} lines={lines} short={m.short} reads={Math.min(READS, size * 0.95)}>{m.name}</Fit><Stars rating={m.rating} className="sc-stars" /></div>
+              </div>
+            );
+          })}
         </div>
       )}
     </div>
@@ -41,17 +46,19 @@ function Best({ f, width }) {
 }
 
 /** Every watch: its day, the film, its stars, and whether it was in a theatre, on its first day, or again. */
-function Diary({ watches, fit: { across, row, gap } }) {
-  const lines = row >= 90 ? 2 : 1, title = Math.max(17, Math.min(28, row * (lines === 2 ? 0.28 : 0.38))), stars = title * 0.8;
+function Diary({ watches, fit: { across, row, gap, between, pad, lines, title, day, stars } }) {
+  // Down each column, then the next; the first ones a film longer when they can't all be even.
+  const each = Math.floor(watches.length / across), longer = watches.length % across, upTo = longer * (each + 1);
+  const spot = (i) => (i < upTo ? [i % (each + 1), Math.floor(i / (each + 1))] : [(i - upTo) % each, longer + Math.floor((i - upTo) / each)]);
   return (
-    <div className="sc-diary" style={{ gridTemplateColumns: `repeat(${across}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${Math.ceil(watches.length / across)}, ${row}px)`, rowGap: gap,
-      '--row': `${row}px`, '--title': `${title}px`, '--stars': `${stars}px` }}>
+    <div className="sc-diary" style={{ gridTemplateColumns: `repeat(${across}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${Math.ceil(watches.length / across)}, ${row}px)`, gap: `${gap}px ${between}px`,
+      '--row': `${row}px`, '--pad': `${pad}px`, '--title': `${title}px`, '--day': `${day}px`, '--stars': `${stars}px` }}>
       {watches.map((w, i) => (
-        <div key={w.id} className="sc-watch">
+        <div key={w.id} className="sc-watch" style={{ gridArea: spot(i).map(at => at + 1).join(' / ') }}>
           <span className={`sc-day${watches[i - 1]?.day === w.day ? ' same' : ''}`}>{w.day}<small>{ending(w.day)}</small></span>
           <Pic film={w} />
           <div className={lines === 1 ? 'one-line' : ''}>
-            <Fit max={title} min={title * 0.75} lines={lines}>{w.name}</Fit>
+            <Fit max={title} min={title * 0.75} lines={lines} short={w.short} reads={Math.min(READS, title * 0.95)}>{w.name}</Fit>
             <small>
               <Stars rating={w.rating} className="sc-stars" />
               {w.liked && <Heart className="liked" aria-label="Liked" />}
@@ -80,8 +87,8 @@ function Films({ f }) {
   }, []);
   const n = f.diary.length;
   const sizes = f.top.length > 1 ? [300, 270, 240, 210, 180, 150] : [460, 400, 340, 280, 220, 180];
-  const fit = room > 0 && (!f.top.length ? { diary: diaryFit(n, room - TITLE) }
-    : n === 1 ? { best: Math.min(sizes[0], room / 1.5) } : shared(n, room, sizes, TITLE + GAP));
+  const fit = room > 0 && (!f.top.length ? { diary: diaryFit(f.diary, room - TITLE) }
+    : n === 1 ? { best: Math.min(sizes[0], room / 1.5) } : shared(f.diary, room, sizes, TITLE + GAP));
   return (
     <div ref={box} className="sc-body">
       {fit && f.top.length > 0 && <Best f={f} width={fit.best} />}

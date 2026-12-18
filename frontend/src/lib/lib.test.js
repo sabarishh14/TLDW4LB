@@ -5,9 +5,9 @@ import assert from 'node:assert/strict';
 import JSZip from 'jszip';
 import { parseCsv } from './csv.js';
 import { readExport, readList, isTheatreTag, usernameOf, ExportError } from './letterboxdExport.js';
-import { byTitle, dropGone, fillsGap, filmKeyOf, firstWatches, gapBefore, gapNow, listYear, listsToAsk, looksTheatre, theatreFromLists, isFirstDay, isNewIn, isSeries, isTheatre, mergeWatches, oneFilmEach, outdatedFilms, theatreUnknown, titleMatched, unmatchedFilms, wasShowing } from './diary.js';
+import { byTitle, dropGone, fillsGap, filmKeyOf, firstWatches, gapBefore, gapEarlier, gapNow, listYear, listsToAsk, looksTheatre, theatreFromLists, isFirstDay, isNewIn, isSeries, isTheatre, mergeWatches, oneFilmEach, outdatedFilms, theatreUnknown, titleMatched, unmatchedFilms, wasShowing } from './diary.js';
 import { flipPlan } from './flipbook.js';
-import { diaryFit, monthStats, monthToShow, monthsIn, shared } from './month.js';
+import { diaryFit, fits, monthStats, monthToShow, monthsIn, shared } from './month.js';
 import { placesIn, topOf, yearTop } from './top.js';
 import { entryOf, forTheTop, nextPair, ordersLeft, placeOf, tapped, withPicks } from './knockout.js';
 import { computeStats } from './stats.js';
@@ -800,14 +800,40 @@ test('month: the top five by hand, and the film of the year by hand', () => {
   assert.equal(of({ favourites: { 2026: ['A'] }, tops: { 2026: ['D', 'A'] } }), 'DABOldC');   // put first on the year's picture
 });
 
+const WATCHES = ['Avengers: Infinity War', 'Funky', 'Vettai', 'Love Insurance Kompany', 'The Amazing Spider-Man', 'How to Make a Killing', 'Sarkar', 'Made in Korea'];
+const watchesOf = (n, names = WATCHES) => Array.from({ length: n }, (_, i) => ({ name: names[i % names.length], rating: 5, liked: true, again: true, theatre: true, opening: false }));
+
 test('month: the diary always fits under the film of the month', () => {
   const sizes = [300, 270, 240, 210, 180, 150], taken = 84;
+  const at = (n, height, names) => shared(watchesOf(n, names), height, sizes, taken);
   for (const height of [1170, 868]) for (let n = 2; n <= 70; n++) {
-    const { best, diary: { across, row, gap } } = shared(n, height, sizes, taken), rows = Math.ceil(n / across);
+    const { best, diary: { across, row, gap, lines, title, stars, day, between, pad } } = at(n, height), rows = Math.ceil(n / across);
     assert.ok(row >= 24 && best * 1.5 + taken + rows * row + (rows - 1) * gap <= height, `${n} in ${height}: ${best}, ${across} of ${row}`);
+    // The title's lines over the stars are inside the row; the stars, a heart and two marks inside the column.
+    assert.ok(title * 1.1 * lines + stars * 1.2 <= row, `${n} in ${height}: ${lines} of ${title} in ${row}`);
+    const words = (936 - between * (across - 1)) / across - 2 * pad - row * 2 / 3 - day * 2.1;
+    assert.ok(stars * (5 * 0.95 + 3 * 1.4) <= words + 0.01, `${n} in ${height}: stars of ${stars} in ${words}`);
   }
-  assert.equal(shared(8, 1170, sizes, taken).best, 300);
-  assert.equal(shared(12, 868, sizes, taken).diary.across, 2);                             // smaller on top, for wider titles
-  assert.equal(shared(50, 868, sizes, taken).best, 150);
-  assert.equal(diaryFit(3, 900).across, 1);
+  assert.equal(at(8, 1170).best, 300);
+  assert.equal(at(10, 868).diary.across, 2);                                               // smaller on top, for wider titles
+  assert.ok(at(50, 868).best <= 210);
+  assert.equal(diaryFit(watchesOf(3), 900).across, 1);
+  // Sixteen on a post: every name whole, at a size that can be read.
+  assert.deepEqual([at(16, 868).diary.across, at(16, 868).diary.lines, at(16, 868).diary.title >= 19], [3, 2, true]);
+});
+
+test('gaps from before they were looked for: only with a feed\'s worth since the last export', () => {
+  const logged = (n, source) => ({ id: `${source}${n}`, source, logged: `2026-11-${String(n).padStart(2, '0')}T10:00:00Z` });
+  const some = (from, to, source) => Array.from({ length: to - from + 1 }, (_, i) => logged(from + i, source));
+  assert.equal(gapEarlier([...some(1, 5, 'export'), ...some(6, 15, 'rss')]), '2026-11-06T10:00:00Z');
+  assert.equal(gapEarlier([...some(1, 5, 'export'), ...some(6, 14, 'rss')]), null);
+  assert.equal(gapEarlier([...some(1, 12, 'rss'), ...some(13, 20, 'export')]), null);      // an export made since has them all
+  assert.equal(gapEarlier([{ id: 'x', source: 'export' }]), null);
+  // An export then brings them: the gap's filled.
+  assert.equal(fillsGap(some(1, 15, 'export'), '2026-11-06T10:00:00Z'), true);
+});
+
+test('month: whether a name fits, word by word', () => {
+  assert.deepEqual([fits('Avengers: Infinity War', 180, 19, 1), fits('Avengers: Infinity War', 180, 19, 2), fits('Wignyapthi', 60, 19, 2)], [false, true, false]);
+  assert.equal(fits('A B C', 33.6, 20, 2), true);
 });

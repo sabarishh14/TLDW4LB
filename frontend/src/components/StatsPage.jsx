@@ -245,7 +245,7 @@ export default function StatsPage({ stats: d, year, country, years, setYear, onP
           {gap && !hasFeedOnly && (
             <Reveal className="stats-section">
               <div className="unmatched gap-note">
-                <span><b>Some films may be missing</b> from before {dayLabel(gap.slice(0, 10))}. Letterboxd only shows us your last 10, and you'd logged more since we last looked. A fresh export fills them in.</span>
+                <span><b>Some films may be missing.</b> Letterboxd only shows us your last 10, so if you logged more than that between visits, some didn't reach us. A fresh export fills them in.</span>
                 <div className="row">
                   <ExportLink button>Download export</ExportLink>
                   <ImportButton />

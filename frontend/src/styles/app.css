@@ -912,6 +912,11 @@ body.intro-cover .topbar, body.intro-cover .page, body.intro-cover .footer, body
 .sc-edit { display: inline-flex; align-items: center; gap: 0.4rem; height: 38px; padding: 0 0.9rem; border-radius: 999px; background: rgba(0, 0, 0, 0.28); color: #fff; font-size: 0.85rem; font-weight: 700; white-space: nowrap; }
 @media (max-width: 350px) { .sc-tabs button { padding: 0.4rem 0.7rem; } .sc-edit { padding: 0 0.75rem; } }
 .sc-box { position: relative; flex: 1; min-height: 0; }
+/* Months side by side, to swipe through: the finger moves them, not the page or a picture being dragged. */
+.sc-box.pages { pointer-events: auto; touch-action: pan-y; cursor: grab; }
+.sc-box.pages:active { cursor: grabbing; }
+.sc-track, .sc-page { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+.sc-box.pages .sc-track { will-change: transform; pointer-events: none; }
 .sc-frame { position: absolute; top: 0; left: 0; overflow: hidden; border-radius: 30px; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.14), 0 40px 90px rgba(0, 0, 0, 0.55); transform-origin: 0 0; transition: opacity 0.25s, filter 0.3s; }
 .sc-frame.away { opacity: 0; pointer-events: none; }
 .sc-frame.blurred { filter: blur(10px) brightness(0.5); pointer-events: none; }
